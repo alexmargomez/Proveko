@@ -895,12 +895,17 @@ export const FacturacionView: React.FC = () => {
     toast(`Cotización ${q.id} cargada en el Estudio de Facturación`);
   };
 
+  const isFacturacionTabAllowed = (modKey: string) =>
+    modKey === 'facturas_taller'
+      ? hasTaller && hasModule('facturas_taller')
+      : hasModule(modKey);
+
   const currentTab =
     VALID_MODULES.includes(
       activeModuleKey as (typeof VALID_MODULES)[number]
-    ) && hasModule(activeModuleKey)
+    ) && isFacturacionTabAllowed(activeModuleKey)
       ? activeModuleKey
-      : VALID_MODULES.find((m) => hasModule(m)) || 'pos_mostrador';
+      : VALID_MODULES.find((m) => isFacturacionTabAllowed(m)) || 'pos_mostrador';
 
   const sharedOverlays = (
     <>

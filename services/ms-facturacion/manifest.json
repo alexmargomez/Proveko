@@ -73,7 +73,7 @@
       "dependsOnSubmodule": "liquidacion_automotriz"
     }
   ],
-  "bundleHash": "8d7e8fd2c5d0",
+  "bundleHash": "b7d1f7bca327",
   "submodules": [
     {
       "submoduleKey": "caja_rapida_pos",

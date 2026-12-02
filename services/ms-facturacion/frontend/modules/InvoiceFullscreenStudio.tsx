@@ -207,8 +207,8 @@ export const InvoiceFullscreenStudio: React.FC<InvoiceFullscreenStudioProps> = (
   const hasClientes = hasService('ms-clientes');
   const hasInventario = hasService('ms-inventario');
   const hasComandas = hasService('ms-comandas');
-  const hasTallerModule = hasModule('facturas_taller');
-  const canCredit = hasFeature('', 'pagos_mixtos_cxc');
+  const hasTallerModule = hasService('ms-taller') && hasModule('facturas_taller');
+  const canCredit = hasFeature('', 'pagos_mixtos_cxc') && hasClientes;
   const canDiscount = hasFeature('', 'descuento_linea');
 
   const editingInv = initialState?.editingInvoice || null;
@@ -311,7 +311,15 @@ export const InvoiceFullscreenStudio: React.FC<InvoiceFullscreenStudioProps> = (
       return;
     }
 
-    const initType = initialState?.invoiceType || 'MOSTRADOR';
+    const rawInitType = initialState?.invoiceType || 'MOSTRADOR';
+    const initType: InvoiceTypeKey =
+      rawInitType === 'TALLER' && !hasTallerModule
+        ? 'MOSTRADOR'
+        : rawInitType === 'COMANDA' && !hasComandas
+        ? 'MOSTRADOR'
+        : rawInitType === 'CORPORATIVA_CXC' && !canCredit
+        ? 'MOSTRADOR'
+        : rawInitType;
     setInvoiceType(initType);
 
     const initCustId = initialState?.customerId || '';
@@ -349,7 +357,18 @@ export const InvoiceFullscreenStudio: React.FC<InvoiceFullscreenStudioProps> = (
     setWorkOrderId(initialState?.workOrderId || '');
     setLinkedRoomId(initialState?.linkedRoomId || '');
     setLinkedTableId(initialState?.linkedTableId || '');
-  }, [open, editingInv, initialState, customers, contracts, tariffs, canDiscount]);
+  }, [
+    open,
+    editingInv,
+    initialState,
+    customers,
+    contracts,
+    tariffs,
+    canDiscount,
+    hasTallerModule,
+    hasComandas,
+    canCredit,
+  ]);
 
   const typeOptions = useMemo<PkTypeCardOption[]>(() => {
     const opts: PkTypeCardOption[] = [
