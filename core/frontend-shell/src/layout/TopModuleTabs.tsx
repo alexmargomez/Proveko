@@ -425,7 +425,7 @@ export const TopModuleTabs: React.FC<{
 };
 
 export const ServiceContextHeader: React.FC = () => {
-  const { catalog, hasModule, hasSubmodule } = useLicensing();
+  const { catalog, hasService, hasModule, hasSubmodule } = useLicensing();
   const {
     workstationView,
     activeServiceKey,
@@ -440,7 +440,12 @@ export const ServiceContextHeader: React.FC = () => {
     return null;
   }
 
-  const activeModules = (currentService.modules || []).filter((m) => hasModule(m.moduleKey));
+  const activeModules = (currentService.modules || []).filter((m) => {
+    if (m.moduleKey === 'facturas_taller' && !hasService('ms-taller')) {
+      return false;
+    }
+    return hasModule(m.moduleKey);
+  });
   const activeSubmodules = (currentService.submodules || []).filter(
     (sm) => sm.dependsOnModule === activeModuleKey && hasSubmodule(activeModuleKey, sm.submoduleKey)
   );

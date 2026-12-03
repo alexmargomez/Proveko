@@ -64,6 +64,27 @@ export interface DraftOrderLine {
   note: string;
 }
 
+export interface OrderHistoryRecord {
+  id: string;
+  orderCode: string;
+  channel: string;
+  tableId: string;
+  tableName: string;
+  zone: string;
+  waiter: string;
+  customerName?: string;
+  customerPhone?: string;
+  deliveryAddress?: string;
+  guests?: number;
+  paymentHint?: string;
+  openedAt?: string;
+  closedAt: string;
+  invoiceNumber: string;
+  status: string;
+  items: OrderItem[];
+  total: number;
+}
+
 export interface ComandasStateResponse {
   ok: boolean;
   nextMenuCode: string;
@@ -71,6 +92,7 @@ export interface ComandasStateResponse {
   tables: DiningTable[];
   products: MenuItem[];
   waiters?: WaiterRecord[];
+  orderHistory?: OrderHistoryRecord[];
 }
 
 export interface OptionalInventoryResponse {
@@ -91,6 +113,7 @@ export const VALID_MODULES = [
   'catalogo_mesas',
   'carta_servicios',
   'directorio_meseros',
+  'historial_comandas',
 ] as const;
 
 export const TABLE_ZONE_OPTIONS = [
@@ -282,3 +305,65 @@ export function buildComandaPrintPayload(
       : 'PRECUENTA INFORMATIVA — Solicite su factura electrónica en Caja POS.',
   };
 }
+
+export function formatHistoryDateTime(iso?: string): string {
+  const clean = (iso || '').trim();
+  if (!clean) return '—';
+  const parsed = new Date(clean);
+  if (Number.isNaN(parsed.getTime())) return clean;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(
+    parsed.getHours()
+  )}:${pad(parsed.getMinutes())}`;
+}
+
+export function extractLocalDateKey(iso?: string): string {
+  const clean = (iso || '').trim();
+  if (!clean) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(clean)) {
+    const parsed = new Date(clean);
+    if (!Number.isNaN(parsed.getTime())) {
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
+    }
+    return clean.slice(0, 10);
+  }
+  return '';
+}
+
+export function buildHistoryComandaPrintPayload(
+  rec: OrderHistoryRecord
+): Record<string, unknown> {
+  const rawCh = (rec.channel || '').toUpperCase().trim();
+  const ch: OrderChannel =
+    rawCh === 'DOMICILIO' ? 'DOMICILIO' : rawCh === 'PARA_LLEVAR' ? 'PARA_LLEVAR' : 'MESA';
+  return {
+    document_type: 'COMANDA',
+    layout_variant: 'tirilla_80mm',
+    document_number: `${rec.orderCode || rec.id.toUpperCase()} · ${rec.invoiceNumber}`,
+    issue_date: formatHistoryDateTime(rec.closedAt),
+    customer_name: rec.customerName
+      ? `${rec.customerName} (${rec.tableName})`
+      : `${rec.tableName} — ${rec.zone}`,
+    extra_fields: {
+      Comanda: rec.orderCode || rec.id.toUpperCase(),
+      Factura_Asociada: rec.invoiceNumber || 'FACTURADA',
+      Canal: ch,
+      Ubicacion: ch === 'MESA' ? `${rec.tableName} · ${rec.zone}` : rec.deliveryAddress || rec.zone,
+      Mesero: rec.waiter || 'Turno General',
+      Apertura: formatHistoryDateTime(rec.openedAt),
+      Cierre_Liquidacion: formatHistoryDateTime(rec.closedAt),
+    },
+    items: (rec.items || []).map((it, idx) => ({
+      code: `P-${idx + 1}`,
+      description: it.note ? `${it.name} [Nota: ${it.note}]` : it.name,
+      quantity: it.qty,
+      unit_price: it.price,
+      subtotal: it.qty * it.price,
+    })),
+    subtotal: rec.total,
+    grand_total: rec.total,
+    notes: `COMANDA HISTÓRICA LIQUIDADA EN ${rec.invoiceNumber || 'CAJA POS'} — Copia de trazabilidad operativa.`,
+  };
+}
+

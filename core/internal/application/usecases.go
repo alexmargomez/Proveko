@@ -1009,26 +1009,62 @@ func (s *CoreService) RepairEmptyModuleTenants(ctx context.Context) error {
 			s.invalidateTenantCache(ten.TenantID)
 			continue
 		}
+		changed := false
 		if containsStr(ten.ActiveServices, "ms-comandas") && containsStr(ten.ActiveModules, "mapa_mesas") {
-			changed := false
-			for _, mk := range []string{"catalogo_mesas", "carta_servicios", "directorio_meseros"} {
+			for _, mk := range []string{"catalogo_mesas", "carta_servicios", "directorio_meseros", "historial_comandas"} {
 				if !containsStr(ten.ActiveModules, mk) {
 					ten.ActiveModules = append(ten.ActiveModules, mk)
 					changed = true
 				}
 			}
-			for _, smk := range []string{"configuracion_mesas", "catalogo_gastronomico", "plantilla_meseros"} {
+			for _, smk := range []string{"configuracion_mesas", "catalogo_gastronomico", "plantilla_meseros", "auditoria_comandas"} {
 				if ten.ActiveSubmodules != nil && !containsStr(ten.ActiveSubmodules, smk) {
 					ten.ActiveSubmodules = append(ten.ActiveSubmodules, smk)
 					changed = true
 				}
 			}
-			if changed {
-				if err := s.repo.UpdateSubscriptions(ctx, ten); err != nil {
-					return err
-				}
-				s.invalidateTenantCache(ten.TenantID)
+		}
+		if containsStr(ten.ActiveServices, "ms-hoteleria") && containsStr(ten.ActiveModules, "recepcion_habitaciones") {
+			if !containsStr(ten.ActiveModules, "historial_estadias") {
+				ten.ActiveModules = append(ten.ActiveModules, "historial_estadias")
+				changed = true
 			}
+			if ten.ActiveSubmodules != nil && !containsStr(ten.ActiveSubmodules, "auditoria_checkouts") {
+				ten.ActiveSubmodules = append(ten.ActiveSubmodules, "auditoria_checkouts")
+				changed = true
+			}
+		}
+		if !containsStr(ten.ActiveServices, "ms-taller") && containsStr(ten.ActiveModules, "facturas_taller") {
+			filteredMods := make([]string, 0, len(ten.ActiveModules))
+			for _, mk := range ten.ActiveModules {
+				if mk != "facturas_taller" {
+					filteredMods = append(filteredMods, mk)
+				}
+			}
+			ten.ActiveModules = filteredMods
+			if ten.ActiveSubmodules != nil {
+				filteredSubs := make([]string, 0, len(ten.ActiveSubmodules))
+				for _, sk := range ten.ActiveSubmodules {
+					if sk != "liquidacion_automotriz" {
+						filteredSubs = append(filteredSubs, sk)
+					}
+				}
+				ten.ActiveSubmodules = filteredSubs
+			}
+			filteredFeats := make([]string, 0, len(ten.ActiveFeatures))
+			for _, fk := range ten.ActiveFeatures {
+				if fk != "asignar_mecanico" && fk != "factura_taller_pdf" {
+					filteredFeats = append(filteredFeats, fk)
+				}
+			}
+			ten.ActiveFeatures = filteredFeats
+			changed = true
+		}
+		if changed {
+			if err := s.repo.UpdateSubscriptions(ctx, ten); err != nil {
+				return err
+			}
+			s.invalidateTenantCache(ten.TenantID)
 		}
 	}
 	return nil
@@ -1090,6 +1126,9 @@ func normalizeDefaultSubscriptions(cat []licensegate.ServiceManifest, svcs, mods
 				continue
 			}
 			for _, m := range s.Modules {
+				if m.ModuleKey == "facturas_taller" && !svcSet["ms-taller"] {
+					continue
+				}
 				if m.DefaultActive {
 					outMods = append(outMods, m.ModuleKey)
 				}

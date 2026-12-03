@@ -7,6 +7,7 @@ import React, {
   useMemo,
   useRef,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BusinessPresetSpec,
   PricingMatrixCOP,
@@ -142,12 +143,22 @@ function writeStoredNav(key: string, val: string): void {
   }
 }
 
-const SandboxedPrintModal: React.FC<{
+interface PrintPreviewState {
   html: string;
   title: string;
+  payload?: Record<string, unknown>;
+  activeFormat: string;
+  originalFormat: string;
+}
+
+const SandboxedPrintModal: React.FC<{
+  preview: PrintPreviewState;
+  switchingFormat: boolean;
+  onSelectFormat?: (format: string) => void;
   onClose: () => void;
-}> = ({ html, title, onClose }) => {
+}> = ({ preview, switchingFormat, onSelectFormat, onClose }) => {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const { html, title, payload, activeFormat, originalFormat } = preview;
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -173,35 +184,132 @@ const SandboxedPrintModal: React.FC<{
     triggerFramePrint(win);
   };
 
-  return (
-    <div className="pk-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
+  if (typeof document === 'undefined') return null;
+
+  const formatOptions: Array<{ key: string; label: string }> = [
+    ...(originalFormat === 'factura_taller'
+      ? [{ key: 'factura_taller', label: 'Formato Taller' }]
+      : []),
+    { key: 'carta_membrete', label: 'Carta / A4' },
+    { key: 'media_carta', label: 'Media Carta' },
+    { key: 'tirilla_80mm', label: 'Tirilla 80mm' },
+  ];
+
+  const isThermal = activeFormat === 'tirilla_80mm';
+
+  return createPortal(
+    <div
+      className="pk-modal-backdrop pk-print-modal-backdrop"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
       <div
         className="pk-modal"
-        style={{ maxWidth: 920, height: '86vh', display: 'flex', flexDirection: 'column' }}
+        style={{
+          maxWidth: isThermal ? 640 : 940,
+          height: '88vh',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="pk-card-head" style={{ background: '#023047', color: '#fff' }}>
-          <div className="pk-card-title" style={{ color: '#fff' }}>{title || 'Vista previa de documento'}</div>
-          <div className="pk-row-actions">
-            <button type="button" className="pk-btn pk-btn-emerald pk-btn-sm" onClick={handlePrint}>
+        <div
+          className="pk-card-head"
+          style={{
+            background: '#023047',
+            color: '#fff',
+            flexWrap: 'wrap',
+            gap: 10,
+            flexShrink: 0,
+          }}
+        >
+          <div className="pk-card-title" style={{ color: '#fff' }}>
+            {title || 'Vista previa de documento'}
+          </div>
+          <div className="pk-row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {payload && onSelectFormat && (
+              <div
+                role="group"
+                aria-label="Formato de papel"
+                style={{
+                  display: 'inline-flex',
+                  background: 'rgba(255, 255, 255, 0.12)',
+                  borderRadius: 8,
+                  padding: 3,
+                  gap: 2,
+                }}
+              >
+                {formatOptions.map((opt) => {
+                  const selected = activeFormat === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      disabled={switchingFormat}
+                      onClick={() => onSelectFormat(opt.key)}
+                      style={{
+                        border: 'none',
+                        borderRadius: 6,
+                        padding: '5px 10px',
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        cursor: switchingFormat ? 'wait' : 'pointer',
+                        background: selected ? '#ffffff' : 'transparent',
+                        color: selected ? '#023047' : '#e2e8f0',
+                        transition: 'all 0.14s ease',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <button
+              type="button"
+              className="pk-btn pk-btn-emerald pk-btn-sm"
+              disabled={switchingFormat}
+              onClick={handlePrint}
+            >
               Imprimir / Guardar PDF
             </button>
-            <button type="button" className="pk-btn pk-btn-outline pk-btn-sm" onClick={onClose}>
+            <button type="button" className="pk-btn pk-btn-hero-outline pk-btn-sm" onClick={onClose}>
               Cerrar
             </button>
           </div>
         </div>
-        <div style={{ flex: 1, background: '#e2e8f0', padding: 10 }}>
+        <div
+          style={{
+            flex: 1,
+            background: '#cbd5e1',
+            padding: 12,
+            overflow: 'auto',
+            display: 'flex',
+            justifyContent: 'center',
+          }}
+        >
           <iframe
             ref={frameRef}
             title={title || 'Documento imprimible'}
             srcDoc={html}
             sandbox="allow-same-origin allow-modals"
-            style={{ width: '100%', height: '100%', border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff' }}
+            style={{
+              width: '100%',
+              maxWidth: isThermal ? 390 : '100%',
+              height: '100%',
+              border: '1px solid #94a3b8',
+              borderRadius: 8,
+              background: '#fff',
+              boxShadow: '0 10px 25px rgba(15, 23, 42, 0.15)',
+            }}
           />
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -240,7 +348,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [roleViewFilter, setRoleViewFilter] = useState<string>('ALL');
   const [toastMsg, setToastMsg] = useState<string>('');
   const [incomingPayload, setIncomingPayload] = useState<Record<string, unknown> | null>(null);
-  const [printPreview, setPrintPreview] = useState<{ html: string; title: string } | null>(null);
+  const [printPreview, setPrintPreview] = useState<PrintPreviewState | null>(null);
+  const [switchingPrintFormat, setSwitchingPrintFormat] = useState<boolean>(false);
 
   const toastTimerRef = useRef<number | null>(null);
   const activeSvcRef = useRef<string>(activeServiceKey);
@@ -766,7 +875,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const clearIncomingPayload = useCallback(() => setIncomingPayload(null), []);
 
   const openHtmlPrintWindow = useCallback((html: string, title = 'Vista previa de documento') => {
-    setPrintPreview({ html, title });
+    setPrintPreview({
+      html,
+      title,
+      activeFormat: 'carta_membrete',
+      originalFormat: 'carta_membrete',
+    });
   }, []);
 
   const requestPrintDocument = useCallback(
@@ -775,16 +889,66 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toast('El servicio de documentos imprimibles no está habilitado para esta empresa.');
         return;
       }
+      const rawFmt = String(
+        payload.layout_variant || payload.layoutVariant || payload.format || ''
+      )
+        .trim()
+        .toLowerCase();
+      const resolvedFmt =
+        rawFmt === 'tirilla_80mm' ||
+        rawFmt === 'media_carta' ||
+        rawFmt === 'factura_taller' ||
+        rawFmt === 'carta_membrete'
+          ? rawFmt
+          : 'carta_membrete';
+
       const resp = await apiPost<{ html_printable: string; title?: string }>(
         `${printService.apiPrefix}/render`,
         payload
       );
-      openHtmlPrintWindow(
-        resp.html_printable,
-        resp.title || String(payload.document_type || payload.docType || 'Documento')
-      );
+      setPrintPreview({
+        html: resp.html_printable,
+        title: resp.title || String(payload.document_type || payload.docType || 'Documento'),
+        payload,
+        activeFormat: resolvedFmt,
+        originalFormat: resolvedFmt,
+      });
     },
-    [apiPost, hasPrintCapability, openHtmlPrintWindow, printService, toast]
+    [apiPost, hasPrintCapability, printService, toast]
+  );
+
+  const handleSwitchPrintFormat = useCallback(
+    async (nextFormat: string) => {
+      if (!printPreview?.payload || !printService || switchingPrintFormat) return;
+      if (nextFormat === printPreview.activeFormat) return;
+      setSwitchingPrintFormat(true);
+      try {
+        const updatedPayload: Record<string, unknown> = {
+          ...printPreview.payload,
+          layout_variant: nextFormat,
+          layoutVariant: nextFormat,
+        };
+        const resp = await apiPost<{ html_printable: string; title?: string }>(
+          `${printService.apiPrefix}/render`,
+          updatedPayload
+        );
+        setPrintPreview((prev) =>
+          prev
+            ? {
+                ...prev,
+                html: resp.html_printable,
+                payload: updatedPayload,
+                activeFormat: nextFormat,
+              }
+            : null
+        );
+      } catch (err) {
+        toast(err instanceof Error ? err.message : 'No fue posible cambiar el formato de papel');
+      } finally {
+        setSwitchingPrintFormat(false);
+      }
+    },
+    [apiPost, printPreview, printService, switchingPrintFormat, toast]
   );
 
   const plane =
@@ -949,8 +1113,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             )}
             {printPreview && (
               <SandboxedPrintModal
-                html={printPreview.html}
-                title={printPreview.title}
+                preview={printPreview}
+                switchingFormat={switchingPrintFormat}
+                onSelectFormat={(fmt) => void handleSwitchPrintFormat(fmt)}
                 onClose={() => setPrintPreview(null)}
               />
             )}

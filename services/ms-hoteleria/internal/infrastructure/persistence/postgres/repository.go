@@ -82,6 +82,32 @@ func (r *Repository) openAndSeed(ctx context.Context, dbName string) (*pgxpool.P
 		return nil, err
 	}
 
+	if isDemo(dbName) {
+		for _, h := range domain.DemoStayHistory() {
+			chRaw, err := json.Marshal(h.Charges)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO hospitality.stay_history (
+					id, check_in_code, room_id, room_number, room_type, floor,
+					guest_id, guest_name, guest_doc, check_in_date, check_out_at,
+					nights, nightly_rate, lodging_total, extras_total, grand_total,
+					invoice_number, charges_json
+				)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb)
+				ON CONFLICT (id) DO NOTHING
+			`,
+				h.ID, h.CheckInCode, h.RoomID, h.RoomNumber, h.RoomType, h.Floor,
+				h.GuestID, h.GuestName, h.GuestDoc, h.CheckInDate, h.CheckOutAt,
+				h.Nights, h.NightlyRate, h.LodgingTotal, h.ExtrasTotal, h.GrandTotal,
+				h.InvoiceNumber, string(chRaw),
+			); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	if !hasAny && isDemo(dbName) {
 		today := time.Now().Format("2006-01-02")
 		if _, err := tx.Exec(ctx, `
@@ -184,9 +210,49 @@ func (r *Repository) GetState(ctx context.Context, dbName string) (domain.Hospit
 		return domain.HospitalityState{}, err
 	}
 
+	hRows, err := pool.Query(ctx, `
+		SELECT
+			id, check_in_code, room_id, room_number, room_type, floor,
+			guest_id, guest_name, guest_doc, check_in_date, check_out_at,
+			nights, nightly_rate::float8, lodging_total::float8, extras_total::float8,
+			grand_total::float8, invoice_number, charges_json::text
+		FROM hospitality.stay_history
+		ORDER BY created_at DESC, id DESC
+		LIMIT 300
+	`)
+	if err != nil {
+		return domain.HospitalityState{}, err
+	}
+	defer hRows.Close()
+
+	stayHistory := []domain.StayHistoryRecord{}
+	for hRows.Next() {
+		var (
+			h     domain.StayHistoryRecord
+			chRaw string
+		)
+		if err := hRows.Scan(
+			&h.ID, &h.CheckInCode, &h.RoomID, &h.RoomNumber, &h.RoomType, &h.Floor,
+			&h.GuestID, &h.GuestName, &h.GuestDoc, &h.CheckInDate, &h.CheckOutAt,
+			&h.Nights, &h.NightlyRate, &h.LodgingTotal, &h.ExtrasTotal,
+			&h.GrandTotal, &h.InvoiceNumber, &chRaw,
+		); err != nil {
+			return domain.HospitalityState{}, err
+		}
+		h.Charges = []domain.RoomCharge{}
+		if strings.TrimSpace(chRaw) != "" {
+			_ = json.Unmarshal([]byte(chRaw), &h.Charges)
+		}
+		stayHistory = append(stayHistory, h)
+	}
+	if err := hRows.Err(); err != nil {
+		return domain.HospitalityState{}, err
+	}
+
 	return domain.HospitalityState{
 		NextCheckInCode: nextChk,
 		Rooms:           rooms,
+		StayHistory:     stayHistory,
 	}, nil
 }
 
@@ -450,7 +516,7 @@ func (r *Repository) AddExtraCharge(ctx context.Context, dbName, idemKey, roomID
 	return rm, nil
 }
 
-func (r *Repository) CompleteRoomCheckout(ctx context.Context, dbName, idemKey, roomID, _ string) (string, error) {
+func (r *Repository) CompleteRoomCheckout(ctx context.Context, dbName, idemKey, roomID, invoiceNumber string) (string, error) {
 	pool, err := r.openAndSeed(ctx, dbName)
 	if err != nil {
 		return "", err
@@ -489,6 +555,34 @@ func (r *Repository) CompleteRoomCheckout(ctx context.Context, dbName, idemKey, 
 	}
 	if err != nil {
 		return "", err
+	}
+
+	rm, err := loadRoomForUpdate(ctx, tx, matchedID)
+	if err != nil {
+		return "", err
+	}
+	if rm.Status == domain.RoomStatusOcupada || strings.TrimSpace(rm.CheckInCode) != "" || strings.TrimSpace(rm.GuestName) != "" {
+		hist := domain.BuildStayHistoryRecord(rm, invoiceNumber, time.Now())
+		chRaw, err := json.Marshal(hist.Charges)
+		if err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO hospitality.stay_history (
+				id, check_in_code, room_id, room_number, room_type, floor,
+				guest_id, guest_name, guest_doc, check_in_date, check_out_at,
+				nights, nightly_rate, lodging_total, extras_total, grand_total,
+				invoice_number, charges_json
+			)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb)
+		`,
+			hist.ID, hist.CheckInCode, hist.RoomID, hist.RoomNumber, hist.RoomType, hist.Floor,
+			hist.GuestID, hist.GuestName, hist.GuestDoc, hist.CheckInDate, hist.CheckOutAt,
+			hist.Nights, hist.NightlyRate, hist.LodgingTotal, hist.ExtrasTotal, hist.GrandTotal,
+			hist.InvoiceNumber, string(chRaw),
+		); err != nil {
+			return "", err
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `DELETE FROM hospitality.room_charges WHERE room_id = $1`, matchedID); err != nil {

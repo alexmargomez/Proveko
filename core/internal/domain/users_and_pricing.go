@@ -325,28 +325,57 @@ func OfficialRoleTemplates() []RoleTemplateSpec {
 	}
 }
 
+func stripCrossServiceCapabilities(lic EffectiveLicense) EffectiveLicense {
+	svcSet := toSet(lic.ActiveServices)
+	if svcSet["ms-taller"] {
+		return lic
+	}
+	mods := make([]string, 0, len(lic.ActiveModules))
+	for _, mk := range lic.ActiveModules {
+		if mk != "facturas_taller" {
+			mods = append(mods, mk)
+		}
+	}
+	subs := make([]string, 0, len(lic.ActiveSubmodules))
+	for _, sk := range lic.ActiveSubmodules {
+		if sk != "liquidacion_automotriz" {
+			subs = append(subs, sk)
+		}
+	}
+	feats := make([]string, 0, len(lic.ActiveFeatures))
+	for _, fk := range lic.ActiveFeatures {
+		if fk != "asignar_mecanico" && fk != "factura_taller_pdf" {
+			feats = append(feats, fk)
+		}
+	}
+	lic.ActiveModules = mods
+	lic.ActiveSubmodules = subs
+	lic.ActiveFeatures = feats
+	return lic
+}
+
 func ComputeEffectiveLicense(tenant *Tenant, user *TenantUser, callerRole string, cat []licensegate.ServiceManifest) EffectiveLicense {
 	if tenant == nil {
 		return EffectiveLicense{}
 	}
 	if callerRole == RoleSuperAdmin {
-		return EffectiveLicense{
+		return stripCrossServiceCapabilities(EffectiveLicense{
 			ActiveServices:   cloneStrings(tenant.ActiveServices),
 			ActiveModules:    cloneStrings(tenant.ActiveModules),
 			ActiveSubmodules: cloneStrings(tenant.ActiveSubmodules),
 			ActiveFeatures:   cloneStrings(tenant.ActiveFeatures),
-		}
+		})
 	}
 	if user == nil {
 		return EffectiveLicense{}
 	}
 	if user.IsCompanyAdmin || hasWildcard(user.AllowedServices) {
-		return EffectiveLicense{
+		return stripCrossServiceCapabilities(EffectiveLicense{
 			ActiveServices:   cloneStrings(tenant.ActiveServices),
 			ActiveModules:    cloneStrings(tenant.ActiveModules),
 			ActiveSubmodules: cloneStrings(tenant.ActiveSubmodules),
 			ActiveFeatures:   cloneStrings(tenant.ActiveFeatures),
-		}
+		})
 	}
 
 	tenantSvcSet := toSet(tenant.ActiveServices)
@@ -391,6 +420,9 @@ func ComputeEffectiveLicense(tenant *Tenant, user *TenantUser, callerRole string
 	effMods := make([]string, 0, len(tenant.ActiveModules))
 	effModSet := make(map[string]bool)
 	for _, mk := range tenant.ActiveModules {
+		if mk == "facturas_taller" && !effSvcSet["ms-taller"] {
+			continue
+		}
 		ownerSvc := modOwner[mk]
 		if !effSvcSet[ownerSvc] {
 			continue
@@ -462,12 +494,12 @@ func ComputeEffectiveLicense(tenant *Tenant, user *TenantUser, callerRole string
 		effFeats = append(effFeats, fk)
 	}
 
-	return EffectiveLicense{
+	return stripCrossServiceCapabilities(EffectiveLicense{
 		ActiveServices:   effSvcs,
 		ActiveModules:    effMods,
 		ActiveSubmodules: effSubs,
 		ActiveFeatures:   effFeats,
-	}
+	})
 }
 
 func hasWildcard(items []string) bool {

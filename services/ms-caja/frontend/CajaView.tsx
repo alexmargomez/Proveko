@@ -27,6 +27,8 @@ interface CashIncome {
   amount: number;
   paymentMethod: string;
   responsible: string;
+  source?: 'CAJA' | 'POS';
+  isDigitalPos?: boolean;
 }
 
 interface Expense {
@@ -48,6 +50,7 @@ interface BankMovement {
   concept: string;
   amount: number;
   actor: string;
+  source?: 'BANCO' | 'POS';
 }
 
 interface CajaSummaryResponse {
@@ -67,6 +70,28 @@ interface CajaSummaryResponse {
   incomes: CashIncome[];
   expenses: Expense[];
   bankMovements: BankMovement[];
+}
+
+interface PosInvoiceSummaryItem {
+  id: string;
+  date?: string;
+  issueDate?: string;
+  customerName?: string;
+  paymentMethod?: string;
+  amountPaid?: number;
+  total?: number;
+  docStatus?: string;
+}
+
+interface FacturacionPosStateOptional {
+  ok?: boolean;
+  invoices?: PosInvoiceSummaryItem[];
+  summary?: {
+    cashSales?: number;
+    digitalSales?: number;
+    cashCollected?: number;
+    digitalCollected?: number;
+  };
 }
 
 interface FacturacionSummaryOptional {
@@ -162,6 +187,7 @@ export const CajaView: React.FC = () => {
   const [nextExpenseCode, setNextExpenseCode] = useState('EGR-508');
   const [nextBankCode, setNextBankCode] = useState('BCO-208');
   const [incomes, setIncomes] = useState<CashIncome[]>([]);
+  const [posIncomes, setPosIncomes] = useState<CashIncome[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [bankMovements, setBankMovements] = useState<BankMovement[]>([]);
 
@@ -216,25 +242,107 @@ export const CajaView: React.FC = () => {
       setNextIncomeCode(data.nextIncomeCode || 'ING-303');
       setNextExpenseCode(data.nextExpenseCode || 'EGR-508');
       setNextBankCode(data.nextBankCode || 'BCO-208');
-      setIncomes(data.incomes || []);
+      setIncomes((data.incomes || []).map((inc) => ({ ...inc, source: 'CAJA' })));
       setExpenses(data.expenses || []);
-      setBankMovements(data.bankMovements || []);
+      setBankMovements((data.bankMovements || []).map((m) => ({ ...m, source: 'BANCO' })));
     } catch {
       // Surface handled by platform context
     }
 
     if (hasService('ms-facturacion')) {
       try {
-        const pos = await apiGet<FacturacionSummaryOptional>('/api/v1/facturacion/summary');
-        setPosCashSales(Number(pos.cashSales ?? pos.cashCollected ?? 0) || 0);
-        setPosDigitalSales(Number(pos.digitalSales ?? pos.digitalCollected ?? 0) || 0);
+        const posState = await apiGet<FacturacionPosStateOptional>('/api/v1/facturacion/pos-state');
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const mappedPosIncomes: CashIncome[] = [];
+        let calcCash = 0;
+        let calcDigital = 0;
+
+        for (const inv of posState.invoices || []) {
+          const docStatus = (inv.docStatus || 'CONFIRMADA').toUpperCase();
+          const paid = Number(inv.amountPaid ?? 0) || 0;
+          if (docStatus === 'BORRADOR' || docStatus === 'ANULADA_NC' || paid <= 0) {
+            continue;
+          }
+          const method = (inv.paymentMethod || 'Efectivo').trim() || 'Efectivo';
+          const isCash = method.toLowerCase().includes('efectivo');
+          if (isCash) {
+            calcCash += paid;
+          } else {
+            calcDigital += paid;
+          }
+          mappedPosIncomes.push({
+            id: inv.id,
+            date: inv.issueDate || inv.date || todayStr,
+            category: 'Recaudo Factura POS',
+            description: inv.customerName
+              ? `Venta a ${inv.customerName}`
+              : 'Venta confirmada en Facturación POS',
+            amount: paid,
+            paymentMethod: method,
+            responsible: 'Facturación POS',
+            source: 'POS',
+            isDigitalPos: !isCash,
+          });
+        }
+
+        const effectiveCash =
+          posState.summary?.cashSales !== undefined
+            ? Number(posState.summary.cashSales || 0)
+            : calcCash;
+        const effectiveDigital =
+          posState.summary?.digitalSales !== undefined
+            ? Number(posState.summary.digitalSales || 0)
+            : calcDigital;
+
+        setPosCashSales(effectiveCash);
+        setPosDigitalSales(effectiveDigital);
+        setPosIncomes(mappedPosIncomes);
       } catch {
-        setPosCashSales(0);
-        setPosDigitalSales(0);
+        try {
+          const pos = await apiGet<FacturacionSummaryOptional>('/api/v1/facturacion/summary');
+          const cSales = Number(pos.cashSales ?? pos.cashCollected ?? 0) || 0;
+          const dSales = Number(pos.digitalSales ?? pos.digitalCollected ?? 0) || 0;
+          setPosCashSales(cSales);
+          setPosDigitalSales(dSales);
+          const todayStr = new Date().toISOString().slice(0, 10);
+          const fallbackRows: CashIncome[] = [];
+          if (cSales > 0) {
+            fallbackRows.push({
+              id: 'POS-EFE',
+              date: todayStr,
+              category: 'Recaudo Facturación POS',
+              description: 'Recaudo acumulado de ventas POS en efectivo',
+              amount: cSales,
+              paymentMethod: 'Efectivo',
+              responsible: 'Facturación POS',
+              source: 'POS',
+              isDigitalPos: false,
+            });
+          }
+          if (dSales > 0) {
+            fallbackRows.push({
+              id: 'POS-DIG',
+              date: todayStr,
+              category: 'Recaudo Facturación POS',
+              description: 'Recaudo acumulado de ventas POS en medios digitales',
+              amount: dSales,
+              paymentMethod: 'Medios Digitales',
+              responsible: 'Facturación POS',
+              source: 'POS',
+              isDigitalPos: true,
+            });
+          }
+          setPosIncomes(fallbackRows);
+        } catch {
+          setPosCashSales(0);
+          setPosDigitalSales(0);
+          setPosIncomes([]);
+        }
       }
     } else {
       setPosCashSales(0);
       setPosDigitalSales(0);
+      setPosIncomes([]);
     }
   }, [apiGet, hasService]);
 
@@ -270,6 +378,28 @@ export const CajaView: React.FC = () => {
   const netCashDrawer = combinedCashInflow - cashExpenses;
   const reconciledDigitalBalance = combinedDigitalInflow + bankInTotal - bankOutTotal;
 
+  const allTurnIncomes = useMemo<CashIncome[]>(
+    () => [...posIncomes, ...incomes],
+    [posIncomes, incomes]
+  );
+
+  const allBankAndDigitalMovements = useMemo<BankMovement[]>(() => {
+    const posDigitalMovs: BankMovement[] = posIncomes
+      .filter((inc) => inc.isDigitalPos)
+      .map((inc) => ({
+        id: inc.id,
+        date: inc.date,
+        accountName: inc.paymentMethod,
+        movementType: 'Ingreso',
+        reference: inc.id,
+        concept: `${inc.category} — ${inc.description}`,
+        amount: inc.amount,
+        actor: 'Facturación POS',
+        source: 'POS',
+      }));
+    return [...posDigitalMovs, ...bankMovements];
+  }, [posIncomes, bankMovements]);
+
   const filteredExpenses = useMemo(() => {
     if (cajaPill === 'INCOME') return [];
     const q = cajaSearch.trim().toLowerCase();
@@ -286,15 +416,25 @@ export const CajaView: React.FC = () => {
   const filteredIncomes = useMemo(() => {
     if (cajaPill === 'EXPENSE') return [];
     const q = cajaSearch.trim().toLowerCase();
-    if (!q) return incomes;
-    return incomes.filter(
+    if (!q) return allTurnIncomes;
+    return allTurnIncomes.filter(
       (inc) =>
         inc.id.toLowerCase().includes(q) ||
         inc.category.toLowerCase().includes(q) ||
         inc.description.toLowerCase().includes(q) ||
         inc.paymentMethod.toLowerCase().includes(q)
     );
-  }, [incomes, cajaPill, cajaSearch]);
+  }, [allTurnIncomes, cajaPill, cajaSearch]);
+
+  const filteredCashDrawerIncomes = useMemo(
+    () => filteredIncomes.filter((inc) => !inc.isDigitalPos),
+    [filteredIncomes]
+  );
+
+  const filteredDigitalPosIncomes = useMemo(
+    () => filteredIncomes.filter((inc) => inc.isDigitalPos),
+    [filteredIncomes]
+  );
 
   const filteredVaultBankMovements = useMemo(() => {
     const q = cajaSearch.trim().toLowerCase();
@@ -312,7 +452,7 @@ export const CajaView: React.FC = () => {
   }, [bankMovements, cajaPill, cajaSearch]);
 
   const filteredBankMovements = useMemo(() => {
-    return bankMovements.filter((m) => {
+    return allBankAndDigitalMovements.filter((m) => {
       if (bankPill === 'INCOME' && m.movementType !== 'Ingreso') return false;
       if (bankPill === 'EXPENSE' && m.movementType !== 'Egreso') return false;
       if (bankTypeFilter && m.movementType !== bankTypeFilter) return false;
@@ -325,7 +465,7 @@ export const CajaView: React.FC = () => {
         (m.reference || '').toLowerCase().includes(q)
       );
     });
-  }, [bankMovements, bankPill, bankTypeFilter, bankSearch]);
+  }, [allBankAndDigitalMovements, bankPill, bankTypeFilter, bankSearch]);
 
   const handleSubmitTreasuryStudio = (e: React.FormEvent) => {
     e.preventDefault();
@@ -411,8 +551,8 @@ export const CajaView: React.FC = () => {
 
   const handleExportArqueoCsv = () => {
     const rows: (string | number)[][] = [
-      ...incomes.map((inc) => [
-        'INGRESO',
+      ...allTurnIncomes.map((inc) => [
+        inc.source === 'POS' ? 'VENTA POS' : 'INGRESO CAJA',
         inc.id,
         inc.date,
         inc.category,
@@ -443,7 +583,7 @@ export const CajaView: React.FC = () => {
     downloadCsvUtf8(
       `conciliacion_bancos_${new Date().toISOString().slice(0, 10)}.csv`,
       ['Código', 'Fecha', 'Cuenta', 'Tipo', 'Referencia', 'Concepto', 'Monto'],
-      bankMovements.map((m) => [
+      allBankAndDigitalMovements.map((m) => [
         m.id,
         m.date,
         m.accountName,
@@ -668,8 +808,8 @@ export const CajaView: React.FC = () => {
               liveLabel="Turno activo"
               subtitle="Monitoreo en vivo de efectivo en gaveta, aperturas de turno, medios digitales y comprobantes de egreso."
               pills={[
-                { key: 'ALL', label: 'Todos', count: incomes.length + expenses.length },
-                { key: 'INCOME', label: 'Ingresos', count: incomes.length },
+                { key: 'ALL', label: 'Todos', count: allTurnIncomes.length + expenses.length },
+                { key: 'INCOME', label: 'Ingresos', count: allTurnIncomes.length },
                 { key: 'EXPENSE', label: 'Egresos / Gastos', count: expenses.length },
               ]}
               activePill={cajaPill}
@@ -762,7 +902,7 @@ export const CajaView: React.FC = () => {
                   className="pk-input pk-datatable-search"
                   value={cajaSearch}
                   onChange={(e) => setCajaSearch(e.target.value)}
-                  placeholder="🔎 Filtrar comprobantes de ingreso, egreso o banco por código, categoría o concepto..."
+                  placeholder="🔎 Filtrar facturas POS, recibos de ingreso, egresos o bancos por código o concepto..."
                 />
                 <span className="pk-badge pk-badge-slate">
                   {filteredIncomes.length + filteredExpenses.length} comprobantes en turno
@@ -772,117 +912,134 @@ export const CajaView: React.FC = () => {
               {cajaDisplayMode === 'table' && (
                 <div className="pk-card-body">
                   <div className="pk-stack">
-                    <div>
-                      <div className="pk-card-title" style={{ marginBottom: 12 }}>
-                        📤 Comprobantes de Egreso y Gastos ({filteredExpenses.length})
-                      </div>
-                      <div className="pk-table-wrap">
-                        <table className="pk-table">
-                          <thead>
-                            <tr>
-                              <th>Consecutivo</th>
-                              <th>Fecha</th>
-                              <th>Categoría / Concepto</th>
-                              <th>Fuente</th>
-                              <th className="num">Valor</th>
-                              <th>Acciones</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {filteredExpenses.length === 0 ? (
+                    {cajaPill !== 'EXPENSE' && (
+                      <div>
+                        <div className="pk-card-title" style={{ marginBottom: 12 }}>
+                          💵 Ingresos de Caja y Ventas POS ({filteredIncomes.length})
+                        </div>
+                        <div className="pk-table-wrap">
+                          <table className="pk-table">
+                            <thead>
                               <tr>
-                                <td colSpan={6} style={{ textAlign: 'center', color: 'var(--pk-muted)', padding: 24 }}>
-                                  No hay gastos registrados para el filtro seleccionado.
-                                </td>
+                                <th>Documento / Recibo</th>
+                                <th>Fecha</th>
+                                <th>Origen</th>
+                                <th>Concepto</th>
+                                <th>Medio de Pago</th>
+                                <th className="num">Monto</th>
+                                <th>Soporte</th>
                               </tr>
-                            ) : (
-                              filteredExpenses.map((exp) => (
-                                <tr key={exp.id}>
-                                  <td>
-                                    <span className="pk-badge pk-badge-slate">{exp.id}</span>
-                                  </td>
-                                  <td>{exp.date}</td>
-                                  <td>
-                                    <div style={{ fontWeight: 700 }}>{exp.category}</div>
-                                    <div style={{ fontSize: 11.5, color: 'var(--pk-muted)' }}>
-                                      {exp.description} · Resp: {exp.responsible}
-                                    </div>
-                                  </td>
-                                  <td>{exp.paymentSource}</td>
-                                  <td className="num" style={{ fontWeight: 800, color: 'var(--pk-rose)' }}>
-                                    -{formatCop(exp.amount)}
-                                  </td>
-                                  <td>
-                                    <div className="pk-row-actions">
-                                      <FeatureGate module="arqueo_gastos" feature="impresion_egreso">
-                                        <PkPrintButton label="🖨️ Comprobante" payload={buildExpenseReceipt(exp)} />
-                                      </FeatureGate>
-                                      <button
-                                        type="button"
-                                        className="pk-btn pk-btn-danger pk-btn-sm"
-                                        disabled={busy}
-                                        onClick={() => setExpenseToDelete(exp)}
-                                      >
-                                        Anular
-                                      </button>
-                                    </div>
+                            </thead>
+                            <tbody>
+                              {filteredIncomes.length === 0 ? (
+                                <tr>
+                                  <td colSpan={7} style={{ textAlign: 'center', color: 'var(--pk-muted)', padding: 24 }}>
+                                    No hay ingresos de ventas POS ni aperturas manuales para este filtro.
                                   </td>
                                 </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
+                              ) : (
+                                filteredIncomes.map((inc) => {
+                                  const isPos = inc.source === 'POS';
+                                  return (
+                                    <tr key={`${inc.source || 'CAJA'}-${inc.id}`}>
+                                      <td>
+                                        <span className={`pk-badge ${isPos ? 'pk-badge-blue' : 'pk-badge-emerald'}`}>
+                                          {inc.id}
+                                        </span>
+                                      </td>
+                                      <td>{inc.date}</td>
+                                      <td>
+                                        <span className={`pk-badge ${isPos ? 'pk-badge-blue' : 'pk-badge-slate'}`}>
+                                          {isPos ? 'Venta POS' : 'Caja Manual'}
+                                        </span>
+                                      </td>
+                                      <td>
+                                        <div style={{ fontWeight: 700 }}>{inc.category}</div>
+                                        <div style={{ fontSize: 11.5, color: 'var(--pk-muted)' }}>
+                                          {inc.description}
+                                        </div>
+                                      </td>
+                                      <td>{inc.paymentMethod}</td>
+                                      <td className="num" style={{ fontWeight: 800, color: 'var(--pk-emerald)' }}>
+                                        +{formatCop(inc.amount)}
+                                      </td>
+                                      <td>
+                                        <PkPrintButton label="🖨️ Recibo" payload={buildIncomeReceipt(inc)} />
+                                      </td>
+                                    </tr>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
-                    </div>
+                    )}
 
-                    <div>
-                      <div className="pk-card-title" style={{ marginBottom: 12 }}>
-                        💵 Aperturas e Ingresos de Caja ({filteredIncomes.length})
-                      </div>
-                      <div className="pk-table-wrap">
-                        <table className="pk-table">
-                          <thead>
-                            <tr>
-                              <th>Recibo</th>
-                              <th>Fecha</th>
-                              <th>Concepto</th>
-                              <th>Medio</th>
-                              <th className="num">Monto</th>
-                              <th>Soporte</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {filteredIncomes.length === 0 ? (
+                    {cajaPill !== 'INCOME' && (
+                      <div>
+                        <div className="pk-card-title" style={{ marginBottom: 12 }}>
+                          📤 Comprobantes de Egreso y Gastos ({filteredExpenses.length})
+                        </div>
+                        <div className="pk-table-wrap">
+                          <table className="pk-table">
+                            <thead>
                               <tr>
-                                <td colSpan={6} style={{ textAlign: 'center', color: 'var(--pk-muted)', padding: 24 }}>
-                                  Sin ingresos manuales registrados para este criterio.
-                                </td>
+                                <th>Consecutivo</th>
+                                <th>Fecha</th>
+                                <th>Categoría / Concepto</th>
+                                <th>Fuente</th>
+                                <th className="num">Valor</th>
+                                <th>Acciones</th>
                               </tr>
-                            ) : (
-                              filteredIncomes.map((inc) => (
-                                <tr key={inc.id}>
-                                  <td>
-                                    <span className="pk-badge pk-badge-emerald">{inc.id}</span>
-                                  </td>
-                                  <td>{inc.date}</td>
-                                  <td>
-                                    <div style={{ fontWeight: 700 }}>{inc.category}</div>
-                                    <div style={{ fontSize: 11.5, color: 'var(--pk-muted)' }}>{inc.description}</div>
-                                  </td>
-                                  <td>{inc.paymentMethod}</td>
-                                  <td className="num" style={{ fontWeight: 800, color: 'var(--pk-emerald)' }}>
-                                    +{formatCop(inc.amount)}
-                                  </td>
-                                  <td>
-                                    <PkPrintButton label="🖨️ Recibo" payload={buildIncomeReceipt(inc)} />
+                            </thead>
+                            <tbody>
+                              {filteredExpenses.length === 0 ? (
+                                <tr>
+                                  <td colSpan={6} style={{ textAlign: 'center', color: 'var(--pk-muted)', padding: 24 }}>
+                                    No hay gastos registrados para el filtro seleccionado.
                                   </td>
                                 </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
+                              ) : (
+                                filteredExpenses.map((exp) => (
+                                  <tr key={exp.id}>
+                                    <td>
+                                      <span className="pk-badge pk-badge-slate">{exp.id}</span>
+                                    </td>
+                                    <td>{exp.date}</td>
+                                    <td>
+                                      <div style={{ fontWeight: 700 }}>{exp.category}</div>
+                                      <div style={{ fontSize: 11.5, color: 'var(--pk-muted)' }}>
+                                        {exp.description} · Resp: {exp.responsible}
+                                      </div>
+                                    </td>
+                                    <td>{exp.paymentSource}</td>
+                                    <td className="num" style={{ fontWeight: 800, color: 'var(--pk-rose)' }}>
+                                      -{formatCop(exp.amount)}
+                                    </td>
+                                    <td>
+                                      <div className="pk-row-actions">
+                                        <FeatureGate module="arqueo_gastos" feature="impresion_egreso">
+                                          <PkPrintButton label="🖨️ Comprobante" payload={buildExpenseReceipt(exp)} />
+                                        </FeatureGate>
+                                        <button
+                                          type="button"
+                                          className="pk-btn pk-btn-danger pk-btn-sm"
+                                          disabled={busy}
+                                          onClick={() => setExpenseToDelete(exp)}
+                                        >
+                                          Anular
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -893,44 +1050,33 @@ export const CajaView: React.FC = () => {
                 columns={[
                   {
                     key: 'lane_incomes',
-                    title: '🟢 Ingresos y Aperturas',
+                    title: '🟢 Ingresos Efectivo y Aperturas',
                     dotColor: 'emerald',
-                    count:
-                      filteredIncomes.length + (cajaPill !== 'EXPENSE' && posCashSales > 0 ? 1 : 0),
-                    emptyText: 'Sin recibos de ingreso ni base inicial en este filtro',
-                    children: (
-                      <>
-                        {cajaPill !== 'EXPENSE' && posCashSales > 0 && (
-                          <PkTicketCard
-                            code="POS-EFE"
-                            timeAgo="Sincronizado con Facturación"
-                            channelBadge={{ label: 'Ventas Mostrador', tone: 'emerald' }}
-                            title="Recaudo Acumulado POS en Efectivo"
-                            subtitle="Entradas automáticas desde facturación de contado"
-                            totalLabel="RECAUDO EFECTIVO"
-                            totalValue={`+${formatCop(posCashSales)}`}
-                            statusPill={{ label: 'En Gaveta Activa', tone: 'emerald' }}
-                          />
-                        )}
-                        {filteredIncomes.map((inc) => (
-                          <PkTicketCard
-                            key={inc.id}
-                            code={inc.id}
-                            timeAgo={inc.date}
-                            channelBadge={{ label: inc.category, tone: 'emerald' }}
-                            title={inc.description}
-                            subtitle={`👤 ${inc.responsible || 'Caja Principal'}`}
-                            paymentLabel={inc.paymentMethod}
-                            totalLabel="INGRESO REGISTRADO"
-                            totalValue={`+${formatCop(inc.amount)}`}
-                            statusPill={{ label: 'Aplicado a Turno', tone: 'emerald' }}
-                            secondaryActions={
-                              <PkPrintButton label="🖨️ Recibo" payload={buildIncomeReceipt(inc)} />
-                            }
-                          />
-                        ))}
-                      </>
-                    ),
+                    count: filteredCashDrawerIncomes.length,
+                    emptyText: 'Sin ventas en efectivo ni recibos de ingreso en este filtro',
+                    children: filteredCashDrawerIncomes.map((inc) => {
+                      const isPos = inc.source === 'POS';
+                      return (
+                        <PkTicketCard
+                          key={`${inc.source || 'CAJA'}-${inc.id}`}
+                          code={inc.id}
+                          timeAgo={inc.date}
+                          channelBadge={{
+                            label: isPos ? 'Factura POS' : inc.category,
+                            tone: isPos ? 'blue' : 'emerald',
+                          }}
+                          title={inc.description}
+                          subtitle={`👤 ${inc.responsible || 'Caja Principal'}`}
+                          paymentLabel={inc.paymentMethod}
+                          totalLabel={isPos ? 'RECAUDO POS EFECTIVO' : 'INGRESO REGISTRADO'}
+                          totalValue={`+${formatCop(inc.amount)}`}
+                          statusPill={{ label: 'En Gaveta Activa', tone: 'emerald' }}
+                          secondaryActions={
+                            <PkPrintButton label="🖨️ Recibo" payload={buildIncomeReceipt(inc)} />
+                          }
+                        />
+                      );
+                    }),
                   },
                   {
                     key: 'lane_expenses',
@@ -972,26 +1118,28 @@ export const CajaView: React.FC = () => {
                     ? [
                         {
                           key: 'lane_banks',
-                          title: '🔵 Conciliación Bancaria',
+                          title: '🔵 Medios Digitales y Bancos',
                           dotColor: 'blue' as const,
-                          count:
-                            filteredVaultBankMovements.length +
-                            (cajaPill !== 'EXPENSE' && posDigitalSales > 0 ? 1 : 0),
-                          emptyText: 'Sin movimientos bancarios conciliados en este filtro',
+                          count: filteredDigitalPosIncomes.length + filteredVaultBankMovements.length,
+                          emptyText: 'Sin pagos digitales POS ni movimientos bancarios en este filtro',
                           children: (
                             <>
-                              {cajaPill !== 'EXPENSE' && posDigitalSales > 0 && (
+                              {filteredDigitalPosIncomes.map((inc) => (
                                 <PkTicketCard
-                                  code="POS-DIG"
-                                  timeAgo="Canales Electrónicos"
-                                  channelBadge={{ label: 'QR / Datáfono', tone: 'blue' }}
-                                  title="Recaudo Ventas POS Medios Digitales"
-                                  subtitle="Pagos electrónicos recibidos desde facturación"
-                                  totalLabel="TOTAL DIGITAL POS"
-                                  totalValue={`+${formatCop(posDigitalSales)}`}
+                                  key={`POS-DIG-${inc.id}`}
+                                  code={inc.id}
+                                  timeAgo={inc.date}
+                                  channelBadge={{ label: 'Factura POS Digital', tone: 'blue' }}
+                                  title={inc.description}
+                                  subtitle={inc.paymentMethod}
+                                  totalLabel="RECAUDO DIGITAL POS"
+                                  totalValue={`+${formatCop(inc.amount)}`}
                                   statusPill={{ label: 'Liquidación Digital', tone: 'blue' }}
+                                  secondaryActions={
+                                    <PkPrintButton label="🖨️ Recibo" payload={buildIncomeReceipt(inc)} />
+                                  }
                                 />
-                              )}
+                              ))}
                               {filteredVaultBankMovements.map((m) => {
                                 const isIn = m.movementType === 'Ingreso';
                                 return (
@@ -1035,16 +1183,16 @@ export const CajaView: React.FC = () => {
               liveLabel="Turno activo"
               subtitle="Control de cuentas empresariales, billeteras digitales, consignaciones y giros a terceros."
               pills={[
-                { key: 'ALL', label: 'Todos', count: bankMovements.length },
+                { key: 'ALL', label: 'Todos', count: allBankAndDigitalMovements.length },
                 {
                   key: 'INCOME',
                   label: 'Ingresos',
-                  count: bankMovements.filter((m) => m.movementType === 'Ingreso').length,
+                  count: allBankAndDigitalMovements.filter((m) => m.movementType === 'Ingreso').length,
                 },
                 {
                   key: 'EXPENSE',
                   label: 'Egresos / Gastos',
-                  count: bankMovements.filter((m) => m.movementType === 'Egreso').length,
+                  count: allBankAndDigitalMovements.filter((m) => m.movementType === 'Egreso').length,
                 },
               ]}
               activePill={bankPill}

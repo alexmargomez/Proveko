@@ -66,9 +66,38 @@ type ExtraChargeInput struct {
 	Concept string  `json:"concept"`
 }
 
+type StayHistoryRecord struct {
+	ID            string       `json:"id"`
+	CheckInCode   string       `json:"checkInCode"`
+	RoomID        string       `json:"roomId"`
+	RoomNumber    string       `json:"roomNumber"`
+	RoomType      string       `json:"roomType"`
+	Floor         string       `json:"floor"`
+	GuestID       string       `json:"guestId"`
+	GuestName     string       `json:"guestName"`
+	GuestDoc      string       `json:"guestDoc"`
+	CheckInDate   string       `json:"checkInDate"`
+	CheckOutAt    string       `json:"checkOutAt"`
+	Nights        int          `json:"nights"`
+	NightlyRate   float64      `json:"nightlyRate"`
+	LodgingTotal  float64      `json:"lodgingTotal"`
+	ExtrasTotal   float64      `json:"extrasTotal"`
+	GrandTotal    float64      `json:"grandTotal"`
+	InvoiceNumber string       `json:"invoiceNumber"`
+	Charges       []RoomCharge `json:"charges"`
+}
+
+func (s StayHistoryRecord) Clone() StayHistoryRecord {
+	ch := make([]RoomCharge, len(s.Charges))
+	copy(ch, s.Charges)
+	s.Charges = ch
+	return s
+}
+
 type HospitalityState struct {
-	NextCheckInCode string      `json:"nextCheckInCode"`
-	Rooms           []HotelRoom `json:"rooms"`
+	NextCheckInCode string              `json:"nextCheckInCode"`
+	Rooms           []HotelRoom         `json:"rooms"`
+	StayHistory     []StayHistoryRecord `json:"stayHistory"`
 }
 
 func NormalizeRoomNumber(raw string) string {
@@ -198,3 +227,100 @@ func (r *HotelRoom) CompleteCheckout() string {
 	r.Charges = []RoomCharge{}
 	return num
 }
+
+func BuildStayHistoryRecord(rm HotelRoom, invoiceNumber string, closedAt time.Time) StayHistoryRecord {
+	stayNights := rm.Nights
+	if stayNights < 1 {
+		stayNights = 1
+	}
+	lodgingTotal := money.RoundCents(rm.NightlyRate * float64(stayNights))
+	extrasTotal := money.RoundCents(rm.ExtrasTotal)
+	grandTotal := money.RoundCents(lodgingTotal + extrasTotal)
+	inv := strings.TrimSpace(invoiceNumber)
+	if inv == "" {
+		inv = "FACTURADO-POS"
+	}
+	charges := make([]RoomCharge, len(rm.Charges))
+	copy(charges, rm.Charges)
+	chkInDate := strings.TrimSpace(rm.CheckInDate)
+	if chkInDate == "" {
+		chkInDate = closedAt.AddDate(0, 0, -stayNights).Format("2006-01-02")
+	}
+	return StayHistoryRecord{
+		ID:            money.NewID("sth"),
+		CheckInCode:   strings.TrimSpace(rm.CheckInCode),
+		RoomID:        rm.ID,
+		RoomNumber:    rm.RoomNumber,
+		RoomType:      rm.RoomType,
+		Floor:         rm.Floor,
+		GuestID:       rm.GuestID,
+		GuestName:     rm.GuestName,
+		GuestDoc:      rm.GuestDoc,
+		CheckInDate:   chkInDate,
+		CheckOutAt:    closedAt.UTC().Format(time.RFC3339),
+		Nights:        stayNights,
+		NightlyRate:   rm.NightlyRate,
+		LodgingTotal:  lodgingTotal,
+		ExtrasTotal:   extrasTotal,
+		GrandTotal:    grandTotal,
+		InvoiceNumber: inv,
+		Charges:       charges,
+	}
+}
+
+func DemoStayHistory() []StayHistoryRecord {
+	now := time.Now().UTC()
+	outToday := now.Add(-3 * time.Hour)
+	outYesterday := now.Add(-27 * time.Hour)
+	return []StayHistoryRecord{
+		{
+			ID:            "sth-demo-404",
+			CheckInCode:   "CHK-404",
+			RoomID:        "rm-303",
+			RoomNumber:    "Habitación 201",
+			RoomType:      "Suite Ejecutiva Doble",
+			Floor:         "Piso 2",
+			GuestID:       "cli-102",
+			GuestName:     "Consultoría del Pacífico S.A.S.",
+			GuestDoc:      "901.204.510-8",
+			CheckInDate:   outToday.AddDate(0, 0, -2).Format("2006-01-02"),
+			CheckOutAt:    outToday.Format(time.RFC3339),
+			Nights:        2,
+			NightlyRate:   240000,
+			LodgingTotal:  480000,
+			ExtrasTotal:   42000,
+			GrandTotal:    522000,
+			InvoiceNumber: "FEVP-1003",
+			Charges: []RoomCharge{
+				{
+					ID:          "chg-demo-404-1",
+					CheckInCode: "CHK-404",
+					Concept:     "Servicio Minibar y Lavandería Express",
+					Amount:      42000,
+					Date:        outToday.Add(-14 * time.Hour).Format("2006-01-02 15:04"),
+				},
+			},
+		},
+		{
+			ID:            "sth-demo-403",
+			CheckInCode:   "CHK-403",
+			RoomID:        "rm-302",
+			RoomNumber:    "Habitación 102",
+			RoomType:      "Estándar Doble",
+			Floor:         "Piso 1",
+			GuestID:       "",
+			GuestName:     "Alejandro Restrepo Jaramillo",
+			GuestDoc:      "71.789.420",
+			CheckInDate:   outYesterday.AddDate(0, 0, -1).Format("2006-01-02"),
+			CheckOutAt:    outYesterday.Format(time.RFC3339),
+			Nights:        1,
+			NightlyRate:   185000,
+			LodgingTotal:  185000,
+			ExtrasTotal:   0,
+			GrandTotal:    185000,
+			InvoiceNumber: "FEVP-0997",
+			Charges:       []RoomCharge{},
+		},
+	}
+}
+

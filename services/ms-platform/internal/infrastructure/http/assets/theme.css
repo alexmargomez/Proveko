@@ -1805,6 +1805,10 @@ body,
   z-index: 245;
 }
 
+.pk-print-modal-backdrop {
+  z-index: 310;
+}
+
 .pk-modal {
   background: #ffffff;
   border-radius: 16px;
@@ -1814,6 +1818,32 @@ body,
   overflow-y: auto;
   border: 1px solid var(--pk-border);
   box-shadow: 0 24px 48px rgba(15, 23, 42, 0.28);
+}
+
+.pk-print-split {
+  display: inline-flex;
+  align-items: stretch;
+  vertical-align: middle;
+}
+
+.pk-print-split > .pk-btn:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.pk-print-split > .pk-print-80mm-btn {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: -1px;
+  padding: 0 9px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.pk-print-split > .pk-btn-primary + .pk-print-80mm-btn {
+  margin-left: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
 }
 
 .pk-toast {

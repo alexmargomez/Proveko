@@ -278,7 +278,8 @@ func TestMultiChannelOrdersLifecycleAndClearTable(t *testing.T) {
 
 	finalStateRes := env.doJSON(t, http.MethodGet, "/api/v1/comandas/tables", dbName, "", nil)
 	var finalState struct {
-		Tables []domain.DiningTable `json:"tables"`
+		Tables       []domain.DiningTable        `json:"tables"`
+		OrderHistory []domain.OrderHistoryRecord `json:"orderHistory"`
 	}
 	_ = json.Unmarshal(finalStateRes.Body.Bytes(), &finalState)
 	if len(finalState.Tables) != 1 {
@@ -286,6 +287,20 @@ func TestMultiChannelOrdersLifecycleAndClearTable(t *testing.T) {
 	}
 	if finalState.Tables[0].ID != tblWrap.Table.ID || finalState.Tables[0].OrderStage != domain.StageLibre || finalState.Tables[0].Status != domain.StatusLibre {
 		t.Fatalf("expected physical table to reset to LIBRE/Libre, got %+v", finalState.Tables[0])
+	}
+	if len(finalState.OrderHistory) != 2 {
+		t.Fatalf("expected 2 invoiced comandas persisted in OrderHistory, got %d", len(finalState.OrderHistory))
+	}
+	if finalState.OrderHistory[0].InvoiceNumber != "FEVP-1002" || len(finalState.OrderHistory[0].Items) != 1 {
+		t.Fatalf("expected latest history record FEVP-1002 with 1 item, got %+v", finalState.OrderHistory[0])
+	}
+	if finalState.OrderHistory[1].InvoiceNumber != "FEVP-1001" || len(finalState.OrderHistory[1].Items) != 1 {
+		t.Fatalf("expected earlier history record FEVP-1001 with 1 item, got %+v", finalState.OrderHistory[1])
+	}
+
+	histEndpointRes := env.doJSON(t, http.MethodGet, "/api/v1/comandas/history", dbName, "", nil)
+	if histEndpointRes.Code != http.StatusOK {
+		t.Fatalf("GET /history failed (%d): %s", histEndpointRes.Code, histEndpointRes.Body.String())
 	}
 }
 

@@ -661,11 +661,20 @@ export const PkModal: React.FC<{
   children: React.ReactNode;
 }> = ({ open, title, onClose, maxWidth = 640, children }) => {
   const titleId = useId();
+  const backdropRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') onClose();
+      if (ev.key !== 'Escape') return;
+      const allBackdrops = document.querySelectorAll('.pk-modal-backdrop');
+      if (
+        allBackdrops.length > 0 &&
+        allBackdrops[allBackdrops.length - 1] !== backdropRef.current
+      ) {
+        return;
+      }
+      onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -673,7 +682,14 @@ export const PkModal: React.FC<{
 
   if (!open || typeof document === 'undefined') return null;
   return createPortal(
-    <div className="pk-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <div
+      ref={backdropRef}
+      className="pk-modal-backdrop"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+    >
       <div className="pk-modal" style={{ maxWidth }} onClick={(e) => e.stopPropagation()}>
         <div className="pk-card-head" style={{ background: '#023047', color: '#ffffff' }}>
           <div className="pk-card-title" id={titleId} style={{ color: '#ffffff' }}>
@@ -716,32 +732,74 @@ export const PkPrintButton: React.FC<{
   label?: string;
   payload: Record<string, unknown>;
   variant?: 'primary' | 'outline';
-}> = ({ label = 'Imprimir', payload, variant = 'outline' }) => {
+  hide80mm?: boolean;
+}> = ({ label = 'Imprimir', payload, variant = 'outline', hide80mm = false }) => {
   const { hasPrintCapability } = useLicensing();
   const { requestPrintDocument } = useNavigation();
-  const [printing, setPrinting] = useState(false);
+  const [printingMode, setPrintingMode] = useState<'default' | '80mm' | null>(null);
 
   if (!hasPrintCapability) return null;
 
-  const handleClick = async () => {
-    if (printing) return;
-    setPrinting(true);
+  const rawVariant = String(
+    payload.layout_variant || payload.layoutVariant || payload.format || ''
+  )
+    .trim()
+    .toLowerCase();
+  const isAlready80mm = rawVariant === 'tirilla_80mm';
+
+  const handlePrint = async (mode: 'default' | '80mm') => {
+    if (printingMode) return;
+    setPrintingMode(mode);
     try {
-      await requestPrintDocument(payload);
+      const effectivePayload =
+        mode === '80mm'
+          ? {
+              ...payload,
+              layout_variant: 'tirilla_80mm',
+              layoutVariant: 'tirilla_80mm',
+            }
+          : payload;
+      await requestPrintDocument(effectivePayload);
     } finally {
-      setPrinting(false);
+      setPrintingMode(null);
     }
   };
 
+  const btnVariantClass = variant === 'primary' ? 'pk-btn-primary' : 'pk-btn-outline';
+
+  if (isAlready80mm || hide80mm) {
+    return (
+      <button
+        type="button"
+        disabled={Boolean(printingMode)}
+        className={`pk-btn pk-btn-sm ${btnVariantClass}`}
+        onClick={() => void handlePrint('default')}
+      >
+        {printingMode ? 'Generando...' : label}
+      </button>
+    );
+  }
+
   return (
-    <button
-      type="button"
-      disabled={printing}
-      className={`pk-btn pk-btn-sm ${variant === 'primary' ? 'pk-btn-primary' : 'pk-btn-outline'}`}
-      onClick={() => void handleClick()}
-    >
-      {printing ? 'Generando...' : label}
-    </button>
+    <span className="pk-print-split">
+      <button
+        type="button"
+        disabled={Boolean(printingMode)}
+        className={`pk-btn pk-btn-sm ${btnVariantClass}`}
+        onClick={() => void handlePrint('default')}
+      >
+        {printingMode === 'default' ? 'Generando...' : label}
+      </button>
+      <button
+        type="button"
+        disabled={Boolean(printingMode)}
+        className={`pk-btn pk-btn-sm ${btnVariantClass} pk-print-80mm-btn`}
+        title="Imprimir en tirilla POS 80mm"
+        onClick={() => void handlePrint('80mm')}
+      >
+        {printingMode === '80mm' ? '...' : '80mm'}
+      </button>
+    </span>
   );
 };
 

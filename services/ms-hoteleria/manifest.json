@@ -20,6 +20,13 @@
       "tabIcon": "📅",
       "defaultActive": true,
       "summary": "Configuración de tipos de acomodación y tarifas por noche."
+    },
+    {
+      "moduleKey": "historial_estadias",
+      "displayName": "Historial de Estadías",
+      "tabIcon": "🕒",
+      "defaultActive": true,
+      "summary": "Trazabilidad histórica de Check-In, consumos extras, Check-Out y factura asociada."
     }
   ],
   "features": [
@@ -31,7 +38,7 @@
       "dependsOnSubmodule": "ocupacion_huespedes"
     }
   ],
-  "bundleHash": "809b03310f54",
+  "bundleHash": "46cab29d68f7",
   "submodules": [
     {
       "submoduleKey": "ocupacion_huespedes",
@@ -46,6 +53,13 @@
       "dependsOnModule": "tarifas_temporadas",
       "defaultActive": true,
       "summary": "Definición de precios según tipo de habitación."
+    },
+    {
+      "submoduleKey": "auditoria_checkouts",
+      "displayName": "Trazabilidad de Estadías Finalizadas y Folios",
+      "dependsOnModule": "historial_estadias",
+      "defaultActive": true,
+      "summary": "Histórico en el tiempo de huéspedes, noches alojadas y factura POS."
     }
   ]
 }

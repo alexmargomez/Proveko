@@ -63,6 +63,7 @@ func (h *Handler) mountRoutes(r chi.Router) {
 	r.Get("/manifest", h.handleManifest)
 	r.Get("/ui.js", h.handleUIBundle)
 	r.Get("/rooms", h.handleGetRooms)
+	r.Get("/history", h.handleGetHistory)
 	r.Post("/rooms", h.handleCreateRoom)
 	r.Post("/checkin", h.handleCheckIn)
 	r.Post("/rooms/{id}/extra", h.handleAddExtraCharge)
@@ -94,6 +95,19 @@ func (h *Handler) handleGetRooms(w http.ResponseWriter, r *http.Request) {
 		"ok":              true,
 		"nextCheckInCode": st.NextCheckInCode,
 		"rooms":           st.Rooms,
+		"stayHistory":     st.StayHistory,
+	})
+}
+
+func (h *Handler) handleGetHistory(w http.ResponseWriter, r *http.Request) {
+	st, err := h.app.GetState(r.Context())
+	if err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"stayHistory": st.StayHistory,
 	})
 }
 

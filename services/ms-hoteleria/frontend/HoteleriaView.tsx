@@ -54,10 +54,32 @@ interface GuestOption {
   phone?: string;
 }
 
+interface StayHistoryRecord {
+  id: string;
+  checkInCode: string;
+  roomId: string;
+  roomNumber: string;
+  roomType: string;
+  floor: string;
+  guestId: string;
+  guestName: string;
+  guestDoc: string;
+  checkInDate: string;
+  checkOutAt: string;
+  nights: number;
+  nightlyRate: number;
+  lodgingTotal: number;
+  extrasTotal: number;
+  grandTotal: number;
+  invoiceNumber: string;
+  charges: RoomCharge[];
+}
+
 interface HotelStateResponse {
   ok: boolean;
   nextCheckInCode: string;
   rooms: HotelRoom[];
+  stayHistory?: StayHistoryRecord[];
 }
 
 interface OptionalCustomersResponse {
@@ -67,7 +89,36 @@ interface OptionalCustomersResponse {
 
 type GuestProfileType = 'ejecutivo' | 'familiar' | 'corporativo';
 
-const VALID_MODULES = ['recepcion_habitaciones', 'tarifas_temporadas'] as const;
+const VALID_MODULES = [
+  'recepcion_habitaciones',
+  'tarifas_temporadas',
+  'historial_estadias',
+] as const;
+
+function formatStayDateTime(iso?: string): string {
+  const clean = (iso || '').trim();
+  if (!clean) return '—';
+  const parsed = new Date(clean);
+  if (Number.isNaN(parsed.getTime())) return clean;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(
+    parsed.getHours()
+  )}:${pad(parsed.getMinutes())}`;
+}
+
+function extractStayDateKey(iso?: string): string {
+  const clean = (iso || '').trim();
+  if (!clean) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(clean)) {
+    const parsed = new Date(clean);
+    if (!Number.isNaN(parsed.getTime())) {
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
+    }
+    return clean.slice(0, 10);
+  }
+  return '';
+}
 
 const ROOM_TYPE_OPTIONS = [
   { value: 'Estándar Sencilla', label: 'Estándar Sencilla' },
@@ -144,6 +195,7 @@ const GUEST_TYPE_CARDS = [
 export const HoteleriaView: React.FC = () => {
   const {
     activeModuleKey,
+    setActiveModuleKey,
     hasService,
     hasModule,
     navigateTo,
@@ -165,7 +217,13 @@ export const HoteleriaView: React.FC = () => {
 
   const [nextCheckInCode, setNextCheckInCode] = useState('CHK-406');
   const [rooms, setRooms] = useState<HotelRoom[]>([]);
+  const [stayHistory, setStayHistory] = useState<StayHistoryRecord[]>([]);
   const [customers, setCustomers] = useState<GuestOption[]>([]);
+
+  const [historyDateFrom, setHistoryDateFrom] = useState('');
+  const [historyDateTo, setHistoryDateTo] = useState('');
+  const [historySearch, setHistorySearch] = useState('');
+  const [selectedStayRecord, setSelectedStayRecord] = useState<StayHistoryRecord | null>(null);
 
   const [guestProfileType, setGuestProfileType] = useState<GuestProfileType>('ejecutivo');
   const [selectedRoomId, setSelectedRoomId] = useState('');
@@ -193,6 +251,7 @@ export const HoteleriaView: React.FC = () => {
       const roomList = data.rooms || [];
       setNextCheckInCode(data.nextCheckInCode || 'CHK-406');
       setRooms(roomList);
+      setStayHistory(data.stayHistory || []);
 
       const avail = roomList.filter((rm) => rm.status === 'Disponible');
       setSelectedRoomId((prev) => {
@@ -513,6 +572,116 @@ export const HoteleriaView: React.FC = () => {
     };
   };
 
+  const buildStayHistoryPrintPayload = (rec: StayHistoryRecord): Record<string, unknown> => {
+    const stayNights = Math.max(1, rec.nights || 1);
+    const items: Array<Record<string, unknown>> = [
+      {
+        code: rec.checkInCode || 'ALOJ',
+        description: `Alojamiento ${rec.roomNumber} — ${rec.roomType}`,
+        quantity: stayNights,
+        unit_price: rec.nightlyRate,
+        subtotal: rec.lodgingTotal,
+      },
+    ];
+    for (let i = 0; i < (rec.charges || []).length; i++) {
+      const ch = rec.charges[i];
+      items.push({
+        code: `EXT-${i + 1}`,
+        description: `${ch.concept} (${ch.date})`,
+        quantity: 1,
+        unit_price: ch.amount,
+        subtotal: ch.amount,
+      });
+    }
+    if ((!rec.charges || rec.charges.length === 0) && rec.extrasTotal > 0) {
+      items.push({
+        code: 'EXT-HAB',
+        description: 'Consumos adicionales a la habitación',
+        quantity: 1,
+        unit_price: rec.extrasTotal,
+        subtotal: rec.extrasTotal,
+      });
+    }
+    return {
+      document_type: 'CUENTA_HOTEL',
+      layout_variant: 'carta_membrete',
+      document_number: `${rec.checkInCode || rec.id.toUpperCase()} · ${rec.invoiceNumber}`,
+      issue_date: formatStayDateTime(rec.checkOutAt),
+      customer_name: rec.guestName || 'Huésped Registrado',
+      customer_nit: rec.guestDoc || '',
+      extra_fields: {
+        Habitación: rec.roomNumber,
+        Acomodación: rec.roomType,
+        Ubicación: rec.floor,
+        'Folio Check-In': rec.checkInCode,
+        'Fecha Ingreso': rec.checkInDate,
+        'Fecha Check-Out': formatStayDateTime(rec.checkOutAt),
+        Noches: String(stayNights),
+        'Factura POS': rec.invoiceNumber || 'FACTURADO',
+      },
+      items,
+      subtotal: rec.grandTotal,
+      grand_total: rec.grandTotal,
+      notes: `FOLIO HISTÓRICO DE ESTADÍA Y CHECK-OUT LIQUIDADO EN ${rec.invoiceNumber || 'CAJA POS'}.`,
+    };
+  };
+
+  const filteredStayHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return stayHistory.filter((rec) => {
+      const outDate = extractStayDateKey(rec.checkOutAt);
+      if (historyDateFrom && outDate && outDate < historyDateFrom) return false;
+      if (historyDateTo && outDate && outDate > historyDateTo) return false;
+      if (!q) return true;
+      const chargeMatch = (rec.charges || []).some((ch) =>
+        ch.concept.toLowerCase().includes(q)
+      );
+      return (
+        (rec.checkInCode || '').toLowerCase().includes(q) ||
+        (rec.invoiceNumber || '').toLowerCase().includes(q) ||
+        (rec.roomNumber || '').toLowerCase().includes(q) ||
+        (rec.guestName || '').toLowerCase().includes(q) ||
+        (rec.guestDoc || '').toLowerCase().includes(q) ||
+        (rec.roomType || '').toLowerCase().includes(q) ||
+        chargeMatch
+      );
+    });
+  }, [stayHistory, historyDateFrom, historyDateTo, historySearch]);
+
+  const handleExportStayHistoryCsv = () => {
+    downloadCsvUtf8(
+      'historial_estadias_hoteleria.csv',
+      [
+        'Fecha Check-Out',
+        'Fecha Ingreso',
+        'Folio Check-In',
+        'Factura POS',
+        'Habitación',
+        'Acomodación',
+        'Huésped',
+        'Documento / NIT',
+        'Noches',
+        'Alojamiento COP',
+        'Extras COP',
+        'Total Liquidado COP',
+      ],
+      filteredStayHistory.map((r) => [
+        formatStayDateTime(r.checkOutAt),
+        r.checkInDate,
+        r.checkInCode,
+        r.invoiceNumber,
+        r.roomNumber,
+        r.roomType,
+        r.guestName,
+        r.guestDoc || '—',
+        r.nights,
+        r.lodgingTotal,
+        r.extrasTotal,
+        r.grandTotal,
+      ])
+    );
+  };
+
   const handleExportRoomsCsv = () => {
     downloadCsvUtf8(
       'ocupacion_hotelera.csv',
@@ -590,6 +759,15 @@ export const HoteleriaView: React.FC = () => {
               onPillChange={setStatusPillFilter}
               extraActions={
                 <>
+                  {hasModule('historial_estadias') && (
+                    <button
+                      type="button"
+                      className="pk-btn pk-btn-outline"
+                      onClick={() => setActiveModuleKey('historial_estadias')}
+                    >
+                      🕒 Historial ({stayHistory.length})
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="pk-btn pk-btn-outline"
@@ -1332,6 +1510,384 @@ export const HoteleriaView: React.FC = () => {
           </div>
         </ModuleGate>
       )}
+
+      {currentTab === 'historial_estadias' && (
+        <ModuleGate module="historial_estadias">
+          <div className="pk-stack">
+            <PkLiveHeader
+              title="Historial de Estadías y Check-Outs"
+              subtitle="Trazabilidad completa en el tiempo de huéspedes alojados, consumos extras a la habitación y factura POS liquidada."
+              extraActions={
+                <div className="pk-row-actions">
+                  <button
+                    type="button"
+                    className="pk-btn pk-btn-outline pk-btn-sm"
+                    disabled={busy}
+                    onClick={() => void reload()}
+                  >
+                    Actualizar
+                  </button>
+                  <button
+                    type="button"
+                    className="pk-btn pk-btn-outline pk-btn-sm"
+                    onClick={handleExportStayHistoryCsv}
+                  >
+                    Exportar CSV
+                  </button>
+                </div>
+              }
+            />
+
+            <PkKpiRow
+              items={[
+                {
+                  label: 'Check-Outs Liquidados',
+                  value: String(filteredStayHistory.length),
+                  color: 'var(--pk-primary)',
+                },
+                {
+                  label: 'Facturación Consolidada',
+                  value: formatCop(
+                    filteredStayHistory.reduce((acc, r) => acc + r.grandTotal, 0)
+                  ),
+                  color: 'var(--pk-emerald)',
+                },
+                {
+                  label: 'Noches Alojadas',
+                  value: String(
+                    filteredStayHistory.reduce((acc, r) => acc + Math.max(1, r.nights), 0)
+                  ),
+                  color: 'var(--pk-navy)',
+                },
+                {
+                  label: 'Consumos Extras Facturados',
+                  value: formatCop(
+                    filteredStayHistory.reduce((acc, r) => acc + r.extrasTotal, 0)
+                  ),
+                  color: 'var(--pk-amber)',
+                },
+              ]}
+            />
+
+            <div className="pk-card">
+              <div className="pk-card-head" style={{ flexWrap: 'wrap', gap: 12 }}>
+                <div>
+                  <div className="pk-card-title">
+                    Bitácora de Estadías Finalizadas ({filteredStayHistory.length})
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--pk-muted)', marginTop: 2 }}>
+                    Consulta en el tiempo por fecha de Check-Out, folio, huésped, habitación o número de factura.
+                  </div>
+                </div>
+
+                <div className="pk-row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <input
+                    type="date"
+                    className="pk-input"
+                    style={{ width: 148, minHeight: 36 }}
+                    aria-label="Fecha inicial Check-Out"
+                    title="Desde fecha"
+                    value={historyDateFrom}
+                    onChange={(e) => setHistoryDateFrom(e.target.value)}
+                  />
+                  <input
+                    type="date"
+                    className="pk-input"
+                    style={{ width: 148, minHeight: 36 }}
+                    aria-label="Fecha final Check-Out"
+                    title="Hasta fecha"
+                    value={historyDateTo}
+                    onChange={(e) => setHistoryDateTo(e.target.value)}
+                  />
+                  {(historyDateFrom || historyDateTo) && (
+                    <button
+                      type="button"
+                      className="pk-btn pk-btn-ghost pk-btn-sm"
+                      onClick={() => {
+                        setHistoryDateFrom('');
+                        setHistoryDateTo('');
+                      }}
+                    >
+                      Limpiar fechas
+                    </button>
+                  )}
+                  <input
+                    className="pk-input"
+                    style={{ minWidth: 'min(100%, 240px)', minHeight: 36 }}
+                    placeholder="Buscar folio CHK, factura FEVP, huésped o hab..."
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="pk-card-body">
+                <div className="pk-table-wrap">
+                  <table className="pk-table">
+                    <thead>
+                      <tr>
+                        <th>Fecha Check-Out</th>
+                        <th>Folio</th>
+                        <th>Habitación</th>
+                        <th>Huésped / NIT</th>
+                        <th>Estadía y Extras</th>
+                        <th>Factura POS</th>
+                        <th>Total</th>
+                        <th>Trazabilidad</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredStayHistory.map((rec) => (
+                        <tr key={rec.id}>
+                          <td>
+                            <div style={{ fontWeight: 700, fontSize: 12.5 }}>
+                              {formatStayDateTime(rec.checkOutAt)}
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--pk-muted)' }}>
+                              Ingreso: {rec.checkInDate || '—'}
+                            </div>
+                          </td>
+                          <td>
+                            <strong>{rec.checkInCode || rec.id.toUpperCase()}</strong>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 700 }}>{rec.roomNumber}</div>
+                            <div style={{ fontSize: 11, color: 'var(--pk-muted)' }}>
+                              {rec.roomType} · {rec.floor}
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 700 }}>
+                              {rec.guestName || 'Huésped Registrado'}
+                            </div>
+                            {rec.guestDoc && (
+                              <div style={{ fontSize: 11, color: 'var(--pk-muted)' }}>
+                                {rec.guestDoc}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <div>
+                              {rec.nights} noche(s) · {formatCop(rec.lodgingTotal)}
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--pk-muted)' }}>
+                              {rec.extrasTotal > 0
+                                ? `+ Extras: ${formatCop(rec.extrasTotal)}`
+                                : 'Sin cargos adicionales'}
+                            </div>
+                          </td>
+                          <td>
+                            {hasService('ms-facturacion') && rec.invoiceNumber ? (
+                              <button
+                                type="button"
+                                className="pk-badge pk-badge-emerald"
+                                style={{ cursor: 'pointer', border: 'none' }}
+                                onClick={() =>
+                                  navigateTo('ms-facturacion', 'pos_mostrador', {
+                                    search: rec.invoiceNumber,
+                                  })
+                                }
+                              >
+                                {rec.invoiceNumber}
+                              </button>
+                            ) : (
+                              <span className="pk-badge pk-badge-emerald">
+                                {rec.invoiceNumber || 'FACTURADO'}
+                              </span>
+                            )}
+                          </td>
+                          <td style={{ fontWeight: 800 }}>{formatCop(rec.grandTotal)}</td>
+                          <td>
+                            <div className="pk-row-actions">
+                              <button
+                                type="button"
+                                className="pk-btn pk-btn-outline pk-btn-sm"
+                                onClick={() => setSelectedStayRecord(rec)}
+                              >
+                                Ver Expediente
+                              </button>
+                              <PkPrintButton
+                                label="Folio"
+                                payload={buildStayHistoryPrintPayload(rec)}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {filteredStayHistory.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={8}
+                            style={{
+                              textAlign: 'center',
+                              color: 'var(--pk-muted)',
+                              padding: 28,
+                            }}
+                          >
+                            No hay estadías liquidadas para los filtros aplicados. Todo Check-Out facturado queda almacenado aquí.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </ModuleGate>
+      )}
+
+      <PkModal
+        open={Boolean(selectedStayRecord)}
+        maxWidth={720}
+        title={
+          selectedStayRecord
+            ? `Expediente de Estadía ${selectedStayRecord.checkInCode} · ${selectedStayRecord.roomNumber}`
+            : 'Expediente de Estadía'
+        }
+        onClose={() => setSelectedStayRecord(null)}
+      >
+        {selectedStayRecord && (
+          <div className="pk-stack" style={{ gap: 16 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                gap: 12,
+                padding: 14,
+                borderRadius: 12,
+                background: '#f8fafc',
+                border: '1px solid var(--pk-border)',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  HABITACIÓN Y PISO
+                </div>
+                <div style={{ fontWeight: 800, marginTop: 2 }}>
+                  {selectedStayRecord.roomNumber}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--pk-muted)' }}>
+                  {selectedStayRecord.roomType} · {selectedStayRecord.floor}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  HUÉSPED TITULAR
+                </div>
+                <div style={{ fontWeight: 700, marginTop: 2 }}>
+                  {selectedStayRecord.guestName || 'Huésped Registrado'}
+                </div>
+                {selectedStayRecord.guestDoc && (
+                  <div style={{ fontSize: 12, color: 'var(--pk-muted)' }}>
+                    Doc/NIT: {selectedStayRecord.guestDoc}
+                  </div>
+                )}
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  CICLO DE ESTADÍA
+                </div>
+                <div style={{ fontWeight: 700, marginTop: 2 }}>
+                  Ingreso: {selectedStayRecord.checkInDate}
+                </div>
+                <div style={{ fontSize: 12, color: '#047857', fontWeight: 700 }}>
+                  Salida: {formatStayDateTime(selectedStayRecord.checkOutAt)}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  FACTURA POS
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  <span className="pk-badge pk-badge-emerald">
+                    {selectedStayRecord.invoiceNumber || 'FACTURADO'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="pk-table-wrap">
+              <table className="pk-table">
+                <thead>
+                  <tr>
+                    <th>Concepto</th>
+                    <th>Detalle / Fecha</th>
+                    <th>Cant.</th>
+                    <th>Vr. Unitario</th>
+                    <th>Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td style={{ fontWeight: 700 }}>
+                      Alojamiento {selectedStayRecord.roomNumber}
+                    </td>
+                    <td style={{ fontSize: 12, color: 'var(--pk-muted)' }}>
+                      {selectedStayRecord.roomType}
+                    </td>
+                    <td>{selectedStayRecord.nights}</td>
+                    <td>{formatCop(selectedStayRecord.nightlyRate)}</td>
+                    <td style={{ fontWeight: 700 }}>
+                      {formatCop(selectedStayRecord.lodgingTotal)}
+                    </td>
+                  </tr>
+                  {(selectedStayRecord.charges || []).map((ch) => (
+                    <tr key={ch.id}>
+                      <td style={{ fontWeight: 700 }}>{ch.concept}</td>
+                      <td style={{ fontSize: 12, color: 'var(--pk-muted)' }}>{ch.date}</td>
+                      <td>1</td>
+                      <td>{formatCop(ch.amount)}</td>
+                      <td style={{ fontWeight: 700 }}>{formatCop(ch.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '12px 16px',
+                borderRadius: 10,
+                background: '#0f172a',
+                color: '#ffffff',
+              }}
+            >
+              <span style={{ fontSize: 13, fontWeight: 700 }}>TOTAL LIQUIDADO CHECK-OUT</span>
+              <span style={{ fontSize: 18, fontWeight: 800 }}>
+                {formatCop(selectedStayRecord.grandTotal)}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+                paddingTop: 8,
+                borderTop: '1px solid var(--pk-border)',
+              }}
+            >
+              <PkPrintButton
+                label="Imprimir Folio"
+                payload={buildStayHistoryPrintPayload(selectedStayRecord)}
+              />
+              <button
+                type="button"
+                className="pk-btn pk-btn-primary"
+                onClick={() => setSelectedStayRecord(null)}
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        )}
+      </PkModal>
 
       <PkModal
         open={showNewRoomModal}

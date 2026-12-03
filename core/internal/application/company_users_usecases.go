@@ -347,11 +347,17 @@ func (s *CoreService) SelfActivateCompanyModules(ctx context.Context, tc authgua
 		isNewSvc := !oldSvcSet[svc.ServiceKey] && containsStr(mergedSvcs, svc.ServiceKey)
 		if isNewSvc {
 			for _, m := range svc.Modules {
+				if m.ModuleKey == "facturas_taller" && !containsStr(mergedSvcs, "ms-taller") {
+					continue
+				}
 				if m.DefaultActive {
 					mergedMods = append(mergedMods, m.ModuleKey)
 				}
 			}
 		}
+	}
+	if !oldSvcSet["ms-taller"] && containsStr(mergedSvcs, "ms-taller") && containsStr(mergedSvcs, "ms-facturacion") {
+		mergedMods = append(mergedMods, "facturas_taller")
 	}
 	mergedMods = dedupeStrings(mergedMods)
 
