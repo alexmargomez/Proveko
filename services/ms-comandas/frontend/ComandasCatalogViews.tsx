@@ -2,13 +2,21 @@ import React, { useMemo, useState } from 'react';
 import {
   PkKpiRow,
   PkLiveHeader,
+  PkModal,
+  PkPrintButton,
   formatCop,
   downloadCsvUtf8,
 } from '@platform/ui-sdk';
 import {
   DiningTable,
   MenuItem,
+  OrderChannel,
+  OrderHistoryRecord,
   WaiterRecord,
+  buildHistoryComandaPrintPayload,
+  channelBadgeFor,
+  extractLocalDateKey,
+  formatHistoryDateTime,
   resolveStage,
 } from './comandasTypes';
 
@@ -670,3 +678,554 @@ export const WaitersDirectorySection: React.FC<WaitersDirectoryProps> = ({
     </div>
   );
 };
+
+interface ComandasHistoryProps {
+  history: OrderHistoryRecord[];
+  busy: boolean;
+  embedded?: boolean;
+  onRefresh: () => void;
+  onOpenInvoiceModule?: (invoiceNumber: string) => void;
+}
+
+function normalizeHistoryChannel(raw?: string): OrderChannel {
+  const clean = (raw || '').toUpperCase().trim();
+  if (clean === 'DOMICILIO') return 'DOMICILIO';
+  if (clean === 'PARA_LLEVAR') return 'PARA_LLEVAR';
+  return 'MESA';
+}
+
+export const ComandasHistorySection: React.FC<ComandasHistoryProps> = ({
+  history,
+  busy,
+  embedded = false,
+  onRefresh,
+  onOpenInvoiceModule,
+}) => {
+  const [channelPill, setChannelPill] = useState<'ALL' | OrderChannel>('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [search, setSearch] = useState('');
+  const [selectedRecord, setSelectedRecord] = useState<OrderHistoryRecord | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return history.filter((rec) => {
+      const ch = normalizeHistoryChannel(rec.channel);
+      if (channelPill !== 'ALL' && ch !== channelPill) return false;
+      const closedDate = extractLocalDateKey(rec.closedAt);
+      if (dateFrom && closedDate && closedDate < dateFrom) return false;
+      if (dateTo && closedDate && closedDate > dateTo) return false;
+      if (!q) return true;
+      const itemsMatch = (rec.items || []).some(
+        (it) =>
+          it.name.toLowerCase().includes(q) || (it.note || '').toLowerCase().includes(q)
+      );
+      return (
+        (rec.orderCode || '').toLowerCase().includes(q) ||
+        (rec.invoiceNumber || '').toLowerCase().includes(q) ||
+        (rec.tableName || '').toLowerCase().includes(q) ||
+        (rec.customerName || '').toLowerCase().includes(q) ||
+        (rec.waiter || '').toLowerCase().includes(q) ||
+        (rec.zone || '').toLowerCase().includes(q) ||
+        itemsMatch
+      );
+    });
+  }, [history, channelPill, dateFrom, dateTo, search]);
+
+  const counts = useMemo(() => {
+    let mesa = 0;
+    let domicilio = 0;
+    let llevar = 0;
+    for (const r of history) {
+      const ch = normalizeHistoryChannel(r.channel);
+      if (ch === 'DOMICILIO') domicilio += 1;
+      else if (ch === 'PARA_LLEVAR') llevar += 1;
+      else mesa += 1;
+    }
+    return { all: history.length, mesa, domicilio, llevar };
+  }, [history]);
+
+  const totalBilled = useMemo(
+    () => filtered.reduce((acc, r) => acc + r.total, 0),
+    [filtered]
+  );
+  const totalDishesServed = useMemo(
+    () =>
+      filtered.reduce(
+        (acc, r) => acc + (r.items || []).reduce((sum, it) => sum + it.qty, 0),
+        0
+      ),
+    [filtered]
+  );
+  const averageTicket = filtered.length > 0 ? Math.round(totalBilled / filtered.length) : 0;
+
+  const handleExportCsv = () => {
+    downloadCsvUtf8(
+      'historial_trazabilidad_comandas.csv',
+      [
+        'Fecha Cierre',
+        'Apertura',
+        'Comanda',
+        'Factura POS',
+        'Canal',
+        'Mesa / Orden',
+        'Ambiente / Destino',
+        'Cliente',
+        'Mesero Responsable',
+        'Unidades',
+        'Total Liquidado COP',
+      ],
+      filtered.map((r) => [
+        formatHistoryDateTime(r.closedAt),
+        formatHistoryDateTime(r.openedAt),
+        r.orderCode || r.id.toUpperCase(),
+        r.invoiceNumber || 'FACTURADA',
+        normalizeHistoryChannel(r.channel),
+        r.tableName,
+        r.deliveryAddress || r.zone,
+        r.customerName || 'Consumidor Salón',
+        r.waiter || 'Turno General',
+        (r.items || []).reduce((sum, it) => sum + it.qty, 0),
+        r.total,
+      ])
+    );
+  };
+
+  return (
+    <div className="pk-stack">
+      {!embedded && (
+        <>
+          <PkLiveHeader
+            title="Historial y Trazabilidad de Comandas"
+            subtitle="Registro auditable en el tiempo de cada comanda abierta, platos despachados, mesero responsable y factura POS liquidada."
+            pills={[
+              { key: 'ALL', label: 'Todos los Canales', count: counts.all },
+              { key: 'MESA', label: 'Salón / Mesas', count: counts.mesa },
+              { key: 'DOMICILIO', label: 'Domicilios', count: counts.domicilio },
+              { key: 'PARA_LLEVAR', label: 'Para llevar', count: counts.llevar },
+            ]}
+            activePill={channelPill}
+            onPillChange={(k) => setChannelPill(k as 'ALL' | OrderChannel)}
+            extraActions={
+              <div className="pk-row-actions">
+                <button
+                  type="button"
+                  className="pk-btn pk-btn-outline pk-btn-sm"
+                  disabled={busy}
+                  onClick={onRefresh}
+                >
+                  Actualizar
+                </button>
+                <button
+                  type="button"
+                  className="pk-btn pk-btn-outline pk-btn-sm"
+                  onClick={handleExportCsv}
+                >
+                  Exportar CSV
+                </button>
+              </div>
+            }
+          />
+
+          <PkKpiRow
+            items={[
+              {
+                label: 'Comandas Liquidadas',
+                value: String(filtered.length),
+                color: 'var(--pk-primary)',
+              },
+              {
+                label: 'Facturación Consolidada',
+                value: formatCop(totalBilled),
+                color: 'var(--pk-emerald)',
+              },
+              {
+                label: 'Ticket Promedio',
+                value: formatCop(averageTicket),
+                color: 'var(--pk-navy)',
+              },
+              {
+                label: 'Platos y Bebidas Servidos',
+                value: String(totalDishesServed),
+                color: 'var(--pk-amber)',
+              },
+            ]}
+          />
+        </>
+      )}
+
+      <div className="pk-card">
+        <div className="pk-card-head" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <div>
+            <div className="pk-card-title">
+              Bitácora Histórica de Comandas Facturadas ({filtered.length})
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--pk-muted)', marginTop: 2 }}>
+              Filtra por rango de fechas, número de factura, mesero, mesa o plato consumido.
+            </div>
+          </div>
+
+          <div className="pk-row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <input
+              type="date"
+              className="pk-input"
+              style={{ width: 148, minHeight: 36 }}
+              aria-label="Fecha inicial"
+              title="Desde fecha"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+            />
+            <input
+              type="date"
+              className="pk-input"
+              style={{ width: 148, minHeight: 36 }}
+              aria-label="Fecha final"
+              title="Hasta fecha"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+            />
+            {(dateFrom || dateTo) && (
+              <button
+                type="button"
+                className="pk-btn pk-btn-ghost pk-btn-sm"
+                onClick={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+              >
+                Limpiar fechas
+              </button>
+            )}
+            <input
+              className="pk-input"
+              style={{ minWidth: 'min(100%, 240px)', minHeight: 36 }}
+              placeholder="Buscar #comanda, FEVP, mesero, cliente o plato..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {embedded && (
+              <button
+                type="button"
+                className="pk-btn pk-btn-outline pk-btn-sm"
+                onClick={handleExportCsv}
+              >
+                CSV
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="pk-card-body">
+          <div className="pk-table-wrap">
+            <table className="pk-table">
+              <thead>
+                <tr>
+                  <th>Fecha / Hora Cierre</th>
+                  <th>Comanda</th>
+                  <th>Canal</th>
+                  <th>Mesa / Cliente</th>
+                  <th>Mesero</th>
+                  <th>Factura Asociada</th>
+                  <th>Total</th>
+                  <th>Trazabilidad</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((rec) => {
+                  const ch = normalizeHistoryChannel(rec.channel);
+                  const badge = channelBadgeFor(ch);
+                  const unitCount = (rec.items || []).reduce((s, it) => s + it.qty, 0);
+                  return (
+                    <tr key={rec.id}>
+                      <td>
+                        <div style={{ fontWeight: 700, fontSize: 12.5 }}>
+                          {formatHistoryDateTime(rec.closedAt)}
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--pk-muted)' }}>
+                          Apertura: {formatHistoryDateTime(rec.openedAt)}
+                        </div>
+                      </td>
+                      <td>
+                        <strong>{rec.orderCode || rec.id.toUpperCase()}</strong>
+                        <div style={{ fontSize: 11, color: 'var(--pk-muted)' }}>
+                          {unitCount} unidad(es)
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`pk-ticket-channel ${badge.tone}`}>{badge.label}</span>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 700 }}>{rec.tableName}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--pk-muted)' }}>
+                          {rec.customerName
+                            ? `${rec.customerName}${rec.customerPhone ? ` · ${rec.customerPhone}` : ''}`
+                            : rec.deliveryAddress || rec.zone}
+                        </div>
+                      </td>
+                      <td>
+                        <div>{rec.waiter || 'Turno General'}</div>
+                        <div style={{ fontSize: 11, color: 'var(--pk-muted)' }}>{rec.zone}</div>
+                      </td>
+                      <td>
+                        {onOpenInvoiceModule && rec.invoiceNumber ? (
+                          <button
+                            type="button"
+                            className="pk-badge pk-badge-emerald"
+                            style={{ cursor: 'pointer', border: 'none' }}
+                            title="Consultar en Facturación"
+                            onClick={() => onOpenInvoiceModule(rec.invoiceNumber)}
+                          >
+                            {rec.invoiceNumber}
+                          </button>
+                        ) : (
+                          <span className="pk-badge pk-badge-emerald">
+                            {rec.invoiceNumber || 'FACTURADA'}
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ fontWeight: 800 }}>{formatCop(rec.total)}</td>
+                      <td>
+                        <div className="pk-row-actions">
+                          <button
+                            type="button"
+                            className="pk-btn pk-btn-outline pk-btn-sm"
+                            onClick={() => setSelectedRecord(rec)}
+                          >
+                            Ver Expediente
+                          </button>
+                          <PkPrintButton
+                            label="Imprimir"
+                            payload={buildHistoryComandaPrintPayload(rec)}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filtered.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={8}
+                      style={{ textAlign: 'center', color: 'var(--pk-muted)', padding: 28 }}
+                    >
+                      No se encontraron comandas liquidadas para los filtros seleccionados. Toda comanda cobrada en Caja POS queda registrada automáticamente aquí.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <PkModal
+        open={Boolean(selectedRecord)}
+        maxWidth={740}
+        title={
+          selectedRecord
+            ? `Expediente de Comanda ${selectedRecord.orderCode || selectedRecord.id.toUpperCase()} · ${
+                selectedRecord.invoiceNumber || 'Facturada'
+              }`
+            : 'Trazabilidad de Comanda'
+        }
+        onClose={() => setSelectedRecord(null)}
+      >
+        {selectedRecord && (
+          <div className="pk-stack" style={{ gap: 16 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                gap: 12,
+                padding: 14,
+                borderRadius: 12,
+                background: '#f8fafc',
+                border: '1px solid var(--pk-border)',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  MESA / CANAL
+                </div>
+                <div style={{ fontWeight: 800, marginTop: 2 }}>
+                  {selectedRecord.tableName} ({normalizeHistoryChannel(selectedRecord.channel)})
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--pk-muted)' }}>
+                  {selectedRecord.deliveryAddress || selectedRecord.zone}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  MESERO RESPONSABLE
+                </div>
+                <div style={{ fontWeight: 700, marginTop: 2 }}>
+                  {selectedRecord.waiter || 'Turno General'}
+                </div>
+                {selectedRecord.guests ? (
+                  <div style={{ fontSize: 12, color: 'var(--pk-muted)' }}>
+                    {selectedRecord.guests} comensal(es)
+                  </div>
+                ) : null}
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  CLIENTE ATENDIDO
+                </div>
+                <div style={{ fontWeight: 700, marginTop: 2 }}>
+                  {selectedRecord.customerName || 'Consumidor Salón'}
+                </div>
+                {selectedRecord.customerPhone && (
+                  <div style={{ fontSize: 12, color: 'var(--pk-muted)' }}>
+                    Tel: {selectedRecord.customerPhone}
+                  </div>
+                )}
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  FACTURA POS ASOCIADA
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  <span className="pk-badge pk-badge-emerald">
+                    {selectedRecord.invoiceNumber || 'FACTURADA'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 12,
+                border: '1px solid #dbeafe',
+                background: '#eff6ff',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  color: '#1e40af',
+                  marginBottom: 8,
+                  letterSpacing: '0.03em',
+                }}
+              >
+                LÍNEA DE TIEMPO Y AUDITORÍA OPERATIVA
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+                  gap: 10,
+                  fontSize: 12.5,
+                }}
+              >
+                <div>
+                  <span style={{ fontWeight: 700, color: '#1e3a8a' }}>1. Apertura de Orden:</span>
+                  <div style={{ color: '#334155' }}>
+                    {formatHistoryDateTime(selectedRecord.openedAt)}
+                  </div>
+                </div>
+                <div>
+                  <span style={{ fontWeight: 700, color: '#1e3a8a' }}>2. Atención y Cocina:</span>
+                  <div style={{ color: '#334155' }}>
+                    {(selectedRecord.items || []).length} línea(s) · {selectedRecord.waiter || 'Turno'}
+                  </div>
+                </div>
+                <div>
+                  <span style={{ fontWeight: 700, color: '#1e3a8a' }}>3. Liquidación POS:</span>
+                  <div style={{ color: '#047857', fontWeight: 700 }}>
+                    {formatHistoryDateTime(selectedRecord.closedAt)} ({selectedRecord.invoiceNumber})
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="pk-table-wrap">
+              <table className="pk-table">
+                <thead>
+                  <tr>
+                    <th>Plato / Servicio</th>
+                    <th>Notas de Cocina</th>
+                    <th>Cant.</th>
+                    <th>Vr. Unitario</th>
+                    <th>Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(selectedRecord.items || []).map((it) => (
+                    <tr key={it.itemId}>
+                      <td style={{ fontWeight: 700 }}>{it.name}</td>
+                      <td style={{ fontSize: 12, color: 'var(--pk-muted)' }}>
+                        {it.note || 'Estándar'}
+                      </td>
+                      <td>{it.qty}</td>
+                      <td>{formatCop(it.price)}</td>
+                      <td style={{ fontWeight: 700 }}>{formatCop(it.qty * it.price)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '12px 16px',
+                borderRadius: 10,
+                background: '#0f172a',
+                color: '#ffffff',
+              }}
+            >
+              <span style={{ fontSize: 13, fontWeight: 700 }}>TOTAL LIQUIDADO EN CAJA</span>
+              <span style={{ fontSize: 18, fontWeight: 800 }}>
+                {formatCop(selectedRecord.total)}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+                paddingTop: 8,
+                borderTop: '1px solid var(--pk-border)',
+              }}
+            >
+              <PkPrintButton
+                label="Imprimir Comprobante"
+                payload={buildHistoryComandaPrintPayload(selectedRecord)}
+              />
+              <div className="pk-row-actions">
+                {onOpenInvoiceModule && selectedRecord.invoiceNumber && (
+                  <button
+                    type="button"
+                    className="pk-btn pk-btn-outline"
+                    onClick={() => {
+                      const inv = selectedRecord.invoiceNumber;
+                      setSelectedRecord(null);
+                      onOpenInvoiceModule(inv);
+                    }}
+                  >
+                    Ir a Factura {selectedRecord.invoiceNumber}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="pk-btn pk-btn-primary"
+                  onClick={() => setSelectedRecord(null)}
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </PkModal>
+    </div>
+  );
+};
+

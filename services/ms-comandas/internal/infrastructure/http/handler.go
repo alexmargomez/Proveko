@@ -75,6 +75,7 @@ func (h *Handler) mountRoutes(r chi.Router) {
 	r.Post("/waiters", h.handleCreateWaiter)
 	r.Put("/waiters/{id}", h.handleUpdateWaiter)
 	r.Delete("/waiters/{id}", h.handleDeleteWaiter)
+	r.Get("/history", h.handleGetHistory)
 	r.Post("/tables/{id}/items", h.handleAddItem)
 	r.Delete("/tables/{id}/items/{itemId}", h.handleDeleteItem)
 	r.Post("/tables/{id}/send-kitchen", h.handleSendKitchen)
@@ -111,6 +112,19 @@ func (h *Handler) handleGetState(w http.ResponseWriter, r *http.Request) {
 		"tables":         st.Tables,
 		"products":       st.Products,
 		"waiters":        st.Waiters,
+		"orderHistory":   st.OrderHistory,
+	})
+}
+
+func (h *Handler) handleGetHistory(w http.ResponseWriter, r *http.Request) {
+	st, err := h.app.GetState(r.Context())
+	if err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"orderHistory": st.OrderHistory,
 	})
 }
 

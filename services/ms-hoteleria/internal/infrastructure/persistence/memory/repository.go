@@ -32,6 +32,7 @@ func seqBase(dbName string, demoBase, cleanBase int) int {
 
 type tenantStore struct {
 	rooms        []domain.HotelRoom
+	history      []domain.StayHistoryRecord
 	idemRooms    map[string]domain.HotelRoom
 	idemCheckIn  map[string]domain.HotelRoom
 	idemExtra    map[string]domain.HotelRoom
@@ -60,6 +61,7 @@ func (r *Repository) ensureTenantLocked(dbName string) *tenantStore {
 	if !isDemo(dbName) {
 		st := &tenantStore{
 			rooms:        []domain.HotelRoom{},
+			history:      []domain.StayHistoryRecord{},
 			idemRooms:    make(map[string]domain.HotelRoom),
 			idemCheckIn:  make(map[string]domain.HotelRoom),
 			idemExtra:    make(map[string]domain.HotelRoom),
@@ -124,6 +126,7 @@ func (r *Repository) ensureTenantLocked(dbName string) *tenantStore {
 				Charges:     []domain.RoomCharge{},
 			},
 		},
+		history:      domain.DemoStayHistory(),
 		idemRooms:    make(map[string]domain.HotelRoom),
 		idemCheckIn:  make(map[string]domain.HotelRoom),
 		idemExtra:    make(map[string]domain.HotelRoom),
@@ -142,9 +145,14 @@ func (r *Repository) GetState(_ context.Context, dbName string) (domain.Hospital
 	for i := range st.rooms {
 		rooms[i] = st.rooms[i].Clone()
 	}
+	history := make([]domain.StayHistoryRecord, len(st.history))
+	for i := range st.history {
+		history[i] = st.history[i].Clone()
+	}
 	return domain.HospitalityState{
 		NextCheckInCode: r.seq.Peek(dbName, "CHK", seqBase(dbName, demoBaseCheckInSeq, baseCheckInSeq)),
 		Rooms:           rooms,
+		StayHistory:     history,
 	}, nil
 }
 
@@ -239,7 +247,7 @@ func (r *Repository) AddExtraCharge(_ context.Context, dbName, idemKey, roomID s
 	return domain.HotelRoom{}, apperr.NotFound("Habitación no encontrada")
 }
 
-func (r *Repository) CompleteRoomCheckout(_ context.Context, dbName, idemKey, roomID, _ string) (string, error) {
+func (r *Repository) CompleteRoomCheckout(_ context.Context, dbName, idemKey, roomID, invoiceNumber string) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -253,6 +261,10 @@ func (r *Repository) CompleteRoomCheckout(_ context.Context, dbName, idemKey, ro
 
 	for i := range st.rooms {
 		if st.rooms[i].ID == roomID || strings.EqualFold(st.rooms[i].RoomNumber, roomID) {
+			if st.rooms[i].Status == domain.RoomStatusOcupada || strings.TrimSpace(st.rooms[i].CheckInCode) != "" || strings.TrimSpace(st.rooms[i].GuestName) != "" {
+				hist := domain.BuildStayHistoryRecord(st.rooms[i], invoiceNumber, time.Now())
+				st.history = append([]domain.StayHistoryRecord{hist}, st.history...)
+			}
 			roomNumber := st.rooms[i].CompleteCheckout()
 			if cleanKey != "" {
 				st.idemCheckout[cleanKey] = roomNumber

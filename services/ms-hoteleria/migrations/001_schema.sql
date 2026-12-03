@@ -38,3 +38,28 @@ CREATE TABLE IF NOT EXISTS hospitality.room_charges (
 );
 
 CREATE INDEX IF NOT EXISTS idx_hospitality_room_charges_room ON hospitality.room_charges (room_id, recorded_at ASC);
+
+CREATE TABLE IF NOT EXISTS hospitality.stay_history (
+    id             VARCHAR(64) PRIMARY KEY,
+    check_in_code  VARCHAR(32) NOT NULL DEFAULT '',
+    room_id        VARCHAR(48) NOT NULL DEFAULT '',
+    room_number    VARCHAR(80) NOT NULL DEFAULT '',
+    room_type      VARCHAR(100) NOT NULL DEFAULT '',
+    floor          VARCHAR(60) NOT NULL DEFAULT '',
+    guest_id       VARCHAR(48) NOT NULL DEFAULT '',
+    guest_name     VARCHAR(160) NOT NULL DEFAULT '',
+    guest_doc      VARCHAR(60) NOT NULL DEFAULT '',
+    check_in_date  VARCHAR(32) NOT NULL DEFAULT '',
+    check_out_at   VARCHAR(64) NOT NULL DEFAULT '',
+    nights         INTEGER NOT NULL DEFAULT 1,
+    nightly_rate   NUMERIC(18, 2) NOT NULL DEFAULT 0,
+    lodging_total  NUMERIC(18, 2) NOT NULL DEFAULT 0,
+    extras_total   NUMERIC(18, 2) NOT NULL DEFAULT 0,
+    grand_total    NUMERIC(18, 2) NOT NULL DEFAULT 0,
+    invoice_number VARCHAR(64) NOT NULL DEFAULT '',
+    charges_json   JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_hospitality_stay_history_created ON hospitality.stay_history (created_at DESC);
+

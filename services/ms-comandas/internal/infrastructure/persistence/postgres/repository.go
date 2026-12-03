@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -99,6 +100,28 @@ func (r *Repository) openAndSeed(ctx context.Context, dbName string) (*pgxpool.P
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 				ON CONFLICT (id) DO NOTHING
 			`, w.ID, w.Code, w.FullName, w.DocID, w.Phone, w.Zone, w.Shift, w.Active); err != nil {
+				return nil, err
+			}
+		}
+
+		for _, h := range domain.DemoOrderHistory() {
+			itemsRaw, err := json.Marshal(h.Items)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO gastro.order_history (
+					id, order_code, channel, table_id, table_name, zone, waiter,
+					customer_name, customer_phone, delivery_address, guests, payment_hint,
+					opened_at, closed_at, invoice_number, status, total, items_json
+				)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb)
+				ON CONFLICT (id) DO NOTHING
+			`,
+				h.ID, h.OrderCode, h.Channel, h.TableID, h.TableName, h.Zone, h.Waiter,
+				h.CustomerName, h.CustomerPhone, h.DeliveryAddress, h.Guests, h.PaymentHint,
+				h.OpenedAt, h.ClosedAt, h.InvoiceNumber, h.Status, h.Total, string(itemsRaw),
+			); err != nil {
 				return nil, err
 			}
 		}
@@ -295,12 +318,50 @@ func (r *Repository) GetState(ctx context.Context, dbName string) (domain.Gastro
 		tables[i].NormalizeState()
 	}
 
+	hRows, err := pool.Query(ctx, `
+		SELECT
+			id, order_code, channel, table_id, table_name, zone, waiter,
+			customer_name, customer_phone, delivery_address, guests, payment_hint,
+			opened_at, closed_at, invoice_number, status, total::float8, items_json::text
+		FROM gastro.order_history
+		ORDER BY created_at DESC, id DESC
+		LIMIT 300
+	`)
+	if err != nil {
+		return domain.GastroState{}, err
+	}
+	defer hRows.Close()
+
+	history := []domain.OrderHistoryRecord{}
+	for hRows.Next() {
+		var (
+			h        domain.OrderHistoryRecord
+			itemsRaw string
+		)
+		if err := hRows.Scan(
+			&h.ID, &h.OrderCode, &h.Channel, &h.TableID, &h.TableName, &h.Zone, &h.Waiter,
+			&h.CustomerName, &h.CustomerPhone, &h.DeliveryAddress, &h.Guests, &h.PaymentHint,
+			&h.OpenedAt, &h.ClosedAt, &h.InvoiceNumber, &h.Status, &h.Total, &itemsRaw,
+		); err != nil {
+			return domain.GastroState{}, err
+		}
+		h.Items = []domain.OrderItem{}
+		if strings.TrimSpace(itemsRaw) != "" {
+			_ = json.Unmarshal([]byte(itemsRaw), &h.Items)
+		}
+		history = append(history, h)
+	}
+	if err := hRows.Err(); err != nil {
+		return domain.GastroState{}, err
+	}
+
 	return domain.GastroState{
 		NextMenuCode:   nextMenu,
 		NextWaiterCode: nextWaiter,
 		Tables:         tables,
 		Products:       menu,
 		Waiters:        waiters,
+		OrderHistory:   history,
 	}, nil
 }
 
@@ -1150,7 +1211,7 @@ func (r *Repository) AdvanceStage(ctx context.Context, dbName, tableID, stage st
 	return tbl, nil
 }
 
-func (r *Repository) ClearInvoicedTable(ctx context.Context, dbName, idemKey, tableID, _ string) (bool, error) {
+func (r *Repository) ClearInvoicedTable(ctx context.Context, dbName, idemKey, tableID, invoiceNumber string) (bool, error) {
 	pool, err := r.openAndSeed(ctx, dbName)
 	if err != nil {
 		return false, err
@@ -1185,6 +1246,32 @@ func (r *Repository) ClearInvoicedTable(ctx context.Context, dbName, idemKey, ta
 	}
 	if err != nil {
 		return false, err
+	}
+
+	tbl, err := loadTableForUpdate(ctx, tx, matchedID)
+	if err != nil {
+		return false, err
+	}
+	if len(tbl.Items) > 0 || tbl.Total > 0 || strings.TrimSpace(tbl.OrderCode) != "" {
+		hist := domain.BuildOrderHistoryRecord(tbl, invoiceNumber, time.Now())
+		itemsRaw, err := json.Marshal(hist.Items)
+		if err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO gastro.order_history (
+				id, order_code, channel, table_id, table_name, zone, waiter,
+				customer_name, customer_phone, delivery_address, guests, payment_hint,
+				opened_at, closed_at, invoice_number, status, total, items_json
+			)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb)
+		`,
+			hist.ID, hist.OrderCode, hist.Channel, hist.TableID, hist.TableName, hist.Zone, hist.Waiter,
+			hist.CustomerName, hist.CustomerPhone, hist.DeliveryAddress, hist.Guests, hist.PaymentHint,
+			hist.OpenedAt, hist.ClosedAt, hist.InvoiceNumber, hist.Status, hist.Total, string(itemsRaw),
+		); err != nil {
+			return false, err
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `DELETE FROM gastro.table_items WHERE table_id = $1`, matchedID); err != nil {

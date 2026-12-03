@@ -220,12 +220,41 @@ type CreateOrderInput struct {
 	Items           []AddOrderItemInput `json:"items"`
 }
 
+type OrderHistoryRecord struct {
+	ID              string      `json:"id"`
+	OrderCode       string      `json:"orderCode"`
+	Channel         string      `json:"channel"`
+	TableID         string      `json:"tableId"`
+	TableName       string      `json:"tableName"`
+	Zone            string      `json:"zone"`
+	Waiter          string      `json:"waiter"`
+	CustomerName    string      `json:"customerName"`
+	CustomerPhone   string      `json:"customerPhone"`
+	DeliveryAddress string      `json:"deliveryAddress"`
+	Guests          int         `json:"guests"`
+	PaymentHint     string      `json:"paymentHint"`
+	OpenedAt        string      `json:"openedAt"`
+	ClosedAt        string      `json:"closedAt"`
+	InvoiceNumber   string      `json:"invoiceNumber"`
+	Status          string      `json:"status"`
+	Total           float64     `json:"total"`
+	Items           []OrderItem `json:"items"`
+}
+
+func (h OrderHistoryRecord) Clone() OrderHistoryRecord {
+	cp := make([]OrderItem, len(h.Items))
+	copy(cp, h.Items)
+	h.Items = cp
+	return h
+}
+
 type GastroState struct {
-	NextMenuCode   string        `json:"nextMenuCode"`
-	NextWaiterCode string        `json:"nextWaiterCode"`
-	Tables         []DiningTable `json:"tables"`
-	Products       []MenuItem    `json:"products"`
-	Waiters        []Waiter      `json:"waiters"`
+	NextMenuCode   string               `json:"nextMenuCode"`
+	NextWaiterCode string               `json:"nextWaiterCode"`
+	Tables         []DiningTable        `json:"tables"`
+	Products       []MenuItem           `json:"products"`
+	Waiters        []Waiter             `json:"waiters"`
+	OrderHistory   []OrderHistoryRecord `json:"orderHistory"`
 }
 
 func formatTableName(raw string) (string, error) {
@@ -664,6 +693,41 @@ func (t *DiningTable) SetStage(stage string) error {
 	return nil
 }
 
+func BuildOrderHistoryRecord(tbl DiningTable, invoiceNumber string, now time.Time) OrderHistoryRecord {
+	cloned := tbl.Clone()
+	cloned.NormalizeState()
+	cloned.RecomputeTotal()
+	code := strings.TrimSpace(cloned.OrderCode)
+	if code == "" {
+		code = FormatOrderCode(cloned.ID)
+	}
+	opened := strings.TrimSpace(cloned.OpenedAt)
+	if opened == "" {
+		opened = now.UTC().Format("2006-01-02 15:04")
+	}
+	inv := strings.TrimSpace(invoiceNumber)
+	return OrderHistoryRecord{
+		ID:              money.NewID("hst"),
+		OrderCode:       code,
+		Channel:         cloned.Channel,
+		TableID:         cloned.ID,
+		TableName:       cloned.Name,
+		Zone:            cloned.Zone,
+		Waiter:          cloned.Waiter,
+		CustomerName:    cloned.CustomerName,
+		CustomerPhone:   cloned.CustomerPhone,
+		DeliveryAddress: cloned.DeliveryAddress,
+		Guests:          cloned.Guests,
+		PaymentHint:     cloned.PaymentHint,
+		OpenedAt:        opened,
+		ClosedAt:        now.UTC().Format("2006-01-02 15:04"),
+		InvoiceNumber:   inv,
+		Status:          "FACTURADA",
+		Total:           cloned.Total,
+		Items:           cloned.Items,
+	}
+}
+
 func (t *DiningTable) ClearAfterInvoice() {
 	t.Items = []OrderItem{}
 	t.Total = 0
@@ -696,6 +760,56 @@ func DemoWaiters() []Waiter {
 		{ID: "msr-302", Code: "MSR-302", FullName: "Andrés Mejía", DocID: "1.017.204.519", Phone: "300 845 1290", Zone: "Terraza", Shift: "Turno Tarde / Noche", Active: true},
 		{ID: "msr-303", Code: "MSR-303", FullName: "Laura Pineda", DocID: "1.152.448.703", Phone: "315 620 4418", Zone: "VIP / Reservados", Shift: "Turno Apertura", Active: true},
 		{ID: "msr-304", Code: "MSR-304", FullName: "Santiago Ríos", DocID: "1.036.981.330", Phone: "320 714 0092", Zone: "Barra", Shift: "Turno Noche", Active: true},
+	}
+}
+
+func DemoOrderHistory() []OrderHistoryRecord {
+	today := time.Now().UTC().Format("2006-01-02")
+	return []OrderHistoryRecord{
+		{
+			ID:            "hst-seed-40",
+			OrderCode:     "#0040",
+			Channel:       ChannelMesa,
+			TableID:       "tbl-103",
+			TableName:     "Mesa 3",
+			Zone:          "Salón Principal",
+			Waiter:        "Camila Restrepo",
+			CustomerName:  "Grupo Empresarial del Río",
+			Guests:        4,
+			PaymentHint:   "Tarjeta crédito / débito",
+			OpenedAt:      today + " 12:15",
+			ClosedAt:      today + " 13:20",
+			InvoiceNumber: "FEVP-9011",
+			Status:        "FACTURADA",
+			Total:         137000,
+			Items: []OrderItem{
+				{ItemID: "itm-hst-40a", ProductID: "mnu-201", Name: "Punta de Anca a la Parrilla 350g", Qty: 2, Price: 48000, Note: "Término medio"},
+				{ItemID: "itm-hst-40b", ProductID: "mnu-204", Name: "Limonada de Coco Natural", Qty: 2, Price: 12000, Note: ""},
+				{ItemID: "itm-hst-40c", ProductID: "mnu-205", Name: "Café Espresso Doble Origen", Qty: 2, Price: 8500, Note: ""},
+			},
+		},
+		{
+			ID:              "hst-seed-39",
+			OrderCode:       "#0039",
+			Channel:         ChannelDomicilio,
+			TableID:         "ord-39",
+			TableName:       "Domicilio #0039",
+			Zone:            "Domicilios",
+			Waiter:          "Despacho Domicilios",
+			CustomerName:    "Daniela Montoya",
+			CustomerPhone:   "314 709 2210",
+			DeliveryAddress: "Transversal 5A # 45-120 Edificio Olivos",
+			PaymentHint:     "Transferencia electrónica",
+			OpenedAt:        today + " 11:40",
+			ClosedAt:        today + " 12:18",
+			InvoiceNumber:   "FEVP-9010",
+			Status:          "FACTURADA",
+			Total:           64000,
+			Items: []OrderItem{
+				{ItemID: "itm-hst-39a", ProductID: "mnu-202", Name: "Salmón Sellado en Mantequilla de Finas Hierbas", Qty: 1, Price: 52000, Note: "Salsa aparte"},
+				{ItemID: "itm-hst-39b", ProductID: "mnu-204", Name: "Limonada de Coco Natural", Qty: 1, Price: 12000, Note: ""},
+			},
+		},
 	}
 }
 

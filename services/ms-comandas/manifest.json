@@ -41,6 +41,13 @@
       "tabIcon": "🧑",
       "defaultActive": true,
       "summary": "Directorio de meseros, turnos, ambientes asignados y estado operativo."
+    },
+    {
+      "moduleKey": "historial_comandas",
+      "displayName": "Historial y Trazabilidad",
+      "tabIcon": "🕒",
+      "defaultActive": true,
+      "summary": "Registro histórico en el tiempo de comandas liquidadas, facturas asociadas y detalle de platos."
     }
   ],
   "features": [
@@ -52,7 +59,7 @@
       "dependsOnSubmodule": "atencion_salon"
     }
   ],
-  "bundleHash": "3143cb7fd50e",
+  "bundleHash": "576228b001dc",
   "submodules": [
     {
       "submoduleKey": "atencion_salon",
@@ -88,6 +95,13 @@
       "dependsOnModule": "directorio_meseros",
       "defaultActive": true,
       "summary": "Control de personal de servicio en salón y barra."
+    },
+    {
+      "submoduleKey": "auditoria_comandas",
+      "displayName": "Trazabilidad Histórica de Comandas Liquidadas",
+      "dependsOnModule": "historial_comandas",
+      "defaultActive": true,
+      "summary": "Consulta en el tiempo de comandas facturadas, meseros y documentos POS."
     }
   ]
 }

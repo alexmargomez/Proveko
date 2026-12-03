@@ -31,7 +31,9 @@ func (s *Service) GetState(ctx context.Context) (domain.HospitalityState, error)
 	if err != nil {
 		return domain.HospitalityState{}, err
 	}
-	if !licensegate.HasModule(ctx, "recepcion_habitaciones") && !licensegate.HasModule(ctx, "tarifas_temporadas") {
+	if !licensegate.HasModule(ctx, "recepcion_habitaciones") &&
+		!licensegate.HasModule(ctx, "tarifas_temporadas") &&
+		!licensegate.HasModule(ctx, "historial_estadias") {
 		return domain.HospitalityState{}, apperr.Forbidden("Ningún módulo hotelero está activo en la suscripción")
 	}
 	return s.repo.GetState(ctx, tc.DBName)

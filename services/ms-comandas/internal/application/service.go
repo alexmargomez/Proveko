@@ -31,7 +31,8 @@ func hasAnyGastroModule(ctx context.Context) bool {
 		licensegate.HasModule(ctx, "monitor_cocina") ||
 		licensegate.HasModule(ctx, "catalogo_mesas") ||
 		licensegate.HasModule(ctx, "carta_servicios") ||
-		licensegate.HasModule(ctx, "directorio_meseros")
+		licensegate.HasModule(ctx, "directorio_meseros") ||
+		licensegate.HasModule(ctx, "historial_comandas")
 }
 
 func checkModuleOrSalon(ctx context.Context, moduleKey string) error {

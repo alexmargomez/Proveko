@@ -87,3 +87,28 @@ CREATE TABLE IF NOT EXISTS gastro.table_items (
 );
 
 CREATE INDEX IF NOT EXISTS idx_gastro_table_items_table ON gastro.table_items (table_id, sort_order ASC);
+
+CREATE TABLE IF NOT EXISTS gastro.order_history (
+    id               VARCHAR(48) PRIMARY KEY,
+    order_code       VARCHAR(32) NOT NULL DEFAULT '',
+    channel          VARCHAR(24) NOT NULL DEFAULT 'MESA',
+    table_id         VARCHAR(48) NOT NULL DEFAULT '',
+    table_name       VARCHAR(80) NOT NULL DEFAULT '',
+    zone             VARCHAR(80) NOT NULL DEFAULT '',
+    waiter           VARCHAR(100) NOT NULL DEFAULT '',
+    customer_name    VARCHAR(140) NOT NULL DEFAULT '',
+    customer_phone   VARCHAR(48) NOT NULL DEFAULT '',
+    delivery_address VARCHAR(240) NOT NULL DEFAULT '',
+    guests           INTEGER NOT NULL DEFAULT 0,
+    payment_hint     VARCHAR(120) NOT NULL DEFAULT '',
+    opened_at        VARCHAR(40) NOT NULL DEFAULT '',
+    closed_at        VARCHAR(40) NOT NULL DEFAULT '',
+    invoice_number   VARCHAR(48) NOT NULL DEFAULT '',
+    status           VARCHAR(32) NOT NULL DEFAULT 'FACTURADA',
+    total            NUMERIC(18, 2) NOT NULL DEFAULT 0,
+    items_json       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_gastro_order_history_created ON gastro.order_history (created_at DESC);
+

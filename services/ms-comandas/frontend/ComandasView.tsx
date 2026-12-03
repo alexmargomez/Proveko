@@ -28,6 +28,7 @@ import {
   MenuItem,
   WaiterRecord,
   OrderItem,
+  OrderHistoryRecord,
   DiningTable,
   DraftOrderLine,
   ComandasStateResponse,
@@ -53,6 +54,7 @@ import {
   TablesCatalogSection,
   MenuServicesSection,
   WaitersDirectorySection,
+  ComandasHistorySection,
 } from './ComandasCatalogViews';
 
 export const ComandasView: React.FC = () => {
@@ -71,6 +73,7 @@ export const ComandasView: React.FC = () => {
   const { busy, run } = useAsyncAction();
 
   const [salonView, setSalonView] = useState<SalonDisplayMode>('floor');
+  const [accountsSubTab, setAccountsSubTab] = useState<'live' | 'history'>('live');
   const [channelFilter, setChannelFilter] = useState<ChannelPillKey>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [floorZonePill, setFloorZonePill] = useState<string>('Todas las Zonas');
@@ -80,6 +83,7 @@ export const ComandasView: React.FC = () => {
   const [tables, setTables] = useState<DiningTable[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [waiters, setWaiters] = useState<WaiterRecord[]>([]);
+  const [orderHistory, setOrderHistory] = useState<OrderHistoryRecord[]>([]);
 
   // Modal detail when clicking a table or order card in Mapa de Mesas
   const [detailModalTableId, setDetailModalTableId] = useState<string | null>(null);
@@ -174,6 +178,7 @@ export const ComandasView: React.FC = () => {
       setTables(tableList);
       setMenuItems(combinedMenu);
       setWaiters(data.waiters || []);
+      setOrderHistory(data.orderHistory || []);
 
       const physical = tableList.filter((t) => resolveChannel(t) === 'MESA');
       setStudioTableId((prev) => {
@@ -1069,6 +1074,17 @@ export const ComandasView: React.FC = () => {
             onEditWaiter={openEditWaiterModal}
             onDeleteWaiter={setWaiterToDelete}
           />
+        ) : currentModule === 'historial_comandas' ? (
+          <ComandasHistorySection
+            history={orderHistory}
+            busy={busy}
+            onRefresh={() => void reload()}
+            onOpenInvoiceModule={
+              hasService('ms-facturacion')
+                ? (inv) => navigateTo('ms-facturacion', 'pos_mostrador', { search: inv })
+                : undefined
+            }
+          />
         ) : (
           <>
             <PkLiveHeader
@@ -1096,7 +1112,7 @@ export const ComandasView: React.FC = () => {
                       className={`pk-segmented-btn${salonView === 'table' ? ' active' : ''}`}
                       onClick={() => setSalonView('table')}
                     >
-                      Listado de Cuentas ({activeOrders.length})
+                      Cuentas e Historial ({activeOrders.length} / {orderHistory.length})
                     </button>
                   </div>
 
@@ -1380,127 +1396,179 @@ export const ComandasView: React.FC = () => {
                 )}
               </div>
             ) : (
-              <div className="pk-card">
-                <div className="pk-card-head">
-                  <div className="pk-card-title">Consolidado de Cuentas y Pedidos Activos</div>
-                  <div className="pk-row-actions">
-                    <input
-                      className="pk-input"
-                      style={{ minWidth: 'min(100%, 230px)' }}
-                      placeholder="Buscar código, cliente o mesa..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                    />
+              <div className="pk-stack">
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                  }}
+                >
+                  <div className="pk-segmented" role="tablist" aria-label="Estado de comandas">
                     <button
                       type="button"
-                      className="pk-btn pk-btn-outline pk-btn-sm"
-                      onClick={handleExportCsv}
+                      role="tab"
+                      aria-selected={accountsSubTab === 'live'}
+                      className={`pk-segmented-btn${accountsSubTab === 'live' ? ' active' : ''}`}
+                      onClick={() => setAccountsSubTab('live')}
                     >
-                      CSV
+                      En Curso ({activeOrders.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={accountsSubTab === 'history'}
+                      className={`pk-segmented-btn${accountsSubTab === 'history' ? ' active' : ''}`}
+                      onClick={() => setAccountsSubTab('history')}
+                    >
+                      Facturadas / Historial ({orderHistory.length})
                     </button>
                   </div>
                 </div>
-                <div className="pk-card-body">
-                  <div className="pk-table-wrap">
-                    <table className="pk-table">
-                      <thead>
-                        <tr>
-                          <th>Comanda</th>
-                          <th>Canal</th>
-                          <th>Mesa / Cliente</th>
-                          <th>Ubicación / Entrega</th>
-                          <th>Flujo en Vivo</th>
-                          <th>Total</th>
-                          <th>Acciones</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {activeOrders
-                          .filter((t) => {
-                            const ch = resolveChannel(t);
-                            if (channelFilter !== 'ALL' && ch !== channelFilter) return false;
-                            const q = searchQuery.trim().toLowerCase();
-                            if (!q) return true;
-                            return (
-                              (t.orderCode || '').toLowerCase().includes(q) ||
-                              t.name.toLowerCase().includes(q) ||
-                              (t.customerName || '').toLowerCase().includes(q) ||
-                              (t.deliveryAddress || '').toLowerCase().includes(q)
-                            );
-                          })
-                          .map((tbl) => {
-                            const ch = resolveChannel(tbl);
-                            const stg = resolveStage(tbl);
-                            const badge = channelBadgeFor(ch);
-                            return (
-                              <tr key={tbl.id}>
-                                <td style={{ fontWeight: 800 }}>{tbl.orderCode || '—'}</td>
-                                <td>
-                                  <span className={`pk-ticket-channel ${badge.tone}`}>
-                                    {badge.label}
-                                  </span>
-                                </td>
-                                <td>
-                                  <div style={{ fontWeight: 700 }}>{tbl.name}</div>
-                                  {tbl.customerName && (
-                                    <div style={{ fontSize: 12, color: 'var(--pk-muted)' }}>
-                                      {tbl.customerName}
-                                      {tbl.customerPhone ? ` · ${tbl.customerPhone}` : ''}
-                                    </div>
-                                  )}
-                                </td>
-                                <td style={{ fontSize: 12.5 }}>
-                                  {ch === 'MESA'
-                                    ? `${tbl.zone} · ${tbl.waiter}`
-                                    : tbl.deliveryAddress || tbl.zone}
-                                </td>
-                                <td style={{ minWidth: 230 }}>
-                                  <PkProcessNodes
-                                    compact
-                                    steps={buildOrderProcessSteps(stg, (next) =>
-                                      handleStageChange(tbl, next)
-                                    )}
-                                  />
-                                </td>
-                                <td style={{ fontWeight: 800 }}>{formatCop(tbl.total)}</td>
-                                <td>
-                                  <div className="pk-row-actions">
-                                    <button
-                                      type="button"
-                                      className="pk-btn pk-btn-outline pk-btn-sm"
-                                      onClick={() => setDetailModalTableId(tbl.id)}
-                                    >
-                                      Ver Cuenta
-                                    </button>
-                                    {canManageOrders && (
-                                      <button
-                                        type="button"
-                                        className="pk-btn pk-btn-emerald pk-btn-sm"
-                                        disabled={busy}
-                                        onClick={() => handlePassToPos(tbl)}
-                                      >
-                                        Facturar POS
-                                      </button>
-                                    )}
-                                  </div>
+
+                {accountsSubTab === 'history' ? (
+                  <ComandasHistorySection
+                    history={orderHistory}
+                    busy={busy}
+                    embedded
+                    onRefresh={() => void reload()}
+                    onOpenInvoiceModule={
+                      hasService('ms-facturacion')
+                        ? (inv) =>
+                            navigateTo('ms-facturacion', 'pos_mostrador', { search: inv })
+                        : undefined
+                    }
+                  />
+                ) : (
+                  <div className="pk-card">
+                    <div className="pk-card-head">
+                      <div className="pk-card-title">Consolidado de Cuentas y Pedidos Activos</div>
+                      <div className="pk-row-actions">
+                        <input
+                          className="pk-input"
+                          style={{ minWidth: 'min(100%, 230px)' }}
+                          placeholder="Buscar código, cliente o mesa..."
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="pk-btn pk-btn-outline pk-btn-sm"
+                          onClick={handleExportCsv}
+                        >
+                          CSV
+                        </button>
+                      </div>
+                    </div>
+                    <div className="pk-card-body">
+                      <div className="pk-table-wrap">
+                        <table className="pk-table">
+                          <thead>
+                            <tr>
+                              <th>Comanda</th>
+                              <th>Canal</th>
+                              <th>Mesa / Cliente</th>
+                              <th>Ubicación / Entrega</th>
+                              <th>Flujo en Vivo</th>
+                              <th>Total</th>
+                              <th>Acciones</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {activeOrders
+                              .filter((t) => {
+                                const ch = resolveChannel(t);
+                                if (channelFilter !== 'ALL' && ch !== channelFilter) return false;
+                                const q = searchQuery.trim().toLowerCase();
+                                if (!q) return true;
+                                return (
+                                  (t.orderCode || '').toLowerCase().includes(q) ||
+                                  t.name.toLowerCase().includes(q) ||
+                                  (t.customerName || '').toLowerCase().includes(q) ||
+                                  (t.deliveryAddress || '').toLowerCase().includes(q)
+                                );
+                              })
+                              .map((tbl) => {
+                                const ch = resolveChannel(tbl);
+                                const stg = resolveStage(tbl);
+                                const badge = channelBadgeFor(ch);
+                                return (
+                                  <tr key={tbl.id}>
+                                    <td style={{ fontWeight: 800 }}>{tbl.orderCode || '—'}</td>
+                                    <td>
+                                      <span className={`pk-ticket-channel ${badge.tone}`}>
+                                        {badge.label}
+                                      </span>
+                                    </td>
+                                    <td>
+                                      <div style={{ fontWeight: 700 }}>{tbl.name}</div>
+                                      {tbl.customerName && (
+                                        <div style={{ fontSize: 12, color: 'var(--pk-muted)' }}>
+                                          {tbl.customerName}
+                                          {tbl.customerPhone ? ` · ${tbl.customerPhone}` : ''}
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td style={{ fontSize: 12.5 }}>
+                                      {ch === 'MESA'
+                                        ? `${tbl.zone} · ${tbl.waiter}`
+                                        : tbl.deliveryAddress || tbl.zone}
+                                    </td>
+                                    <td style={{ minWidth: 230 }}>
+                                      <PkProcessNodes
+                                        compact
+                                        steps={buildOrderProcessSteps(stg, (next) =>
+                                          handleStageChange(tbl, next)
+                                        )}
+                                      />
+                                    </td>
+                                    <td style={{ fontWeight: 800 }}>{formatCop(tbl.total)}</td>
+                                    <td>
+                                      <div className="pk-row-actions">
+                                        <button
+                                          type="button"
+                                          className="pk-btn pk-btn-outline pk-btn-sm"
+                                          onClick={() => setDetailModalTableId(tbl.id)}
+                                        >
+                                          Ver Cuenta
+                                        </button>
+                                        {canManageOrders && (
+                                          <button
+                                            type="button"
+                                            className="pk-btn pk-btn-emerald pk-btn-sm"
+                                            disabled={busy}
+                                            onClick={() => handlePassToPos(tbl)}
+                                          >
+                                            Facturar POS
+                                          </button>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            {activeOrders.length === 0 && (
+                              <tr>
+                                <td
+                                  colSpan={7}
+                                  style={{
+                                    textAlign: 'center',
+                                    color: 'var(--pk-muted)',
+                                    padding: 28,
+                                  }}
+                                >
+                                  No hay cuentas activas en este momento. Consulta &quot;Facturadas / Historial&quot; para revisar comandas liquidadas.
                                 </td>
                               </tr>
-                            );
-                          })}
-                        {activeOrders.length === 0 && (
-                          <tr>
-                            <td
-                              colSpan={7}
-                              style={{ textAlign: 'center', color: 'var(--pk-muted)', padding: 28 }}
-                            >
-                              No hay cuentas activas en este momento.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             )}
           </>

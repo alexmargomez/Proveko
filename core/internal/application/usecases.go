@@ -1011,17 +1011,27 @@ func (s *CoreService) RepairEmptyModuleTenants(ctx context.Context) error {
 		}
 		changed := false
 		if containsStr(ten.ActiveServices, "ms-comandas") && containsStr(ten.ActiveModules, "mapa_mesas") {
-			for _, mk := range []string{"catalogo_mesas", "carta_servicios", "directorio_meseros"} {
+			for _, mk := range []string{"catalogo_mesas", "carta_servicios", "directorio_meseros", "historial_comandas"} {
 				if !containsStr(ten.ActiveModules, mk) {
 					ten.ActiveModules = append(ten.ActiveModules, mk)
 					changed = true
 				}
 			}
-			for _, smk := range []string{"configuracion_mesas", "catalogo_gastronomico", "plantilla_meseros"} {
+			for _, smk := range []string{"configuracion_mesas", "catalogo_gastronomico", "plantilla_meseros", "auditoria_comandas"} {
 				if ten.ActiveSubmodules != nil && !containsStr(ten.ActiveSubmodules, smk) {
 					ten.ActiveSubmodules = append(ten.ActiveSubmodules, smk)
 					changed = true
 				}
+			}
+		}
+		if containsStr(ten.ActiveServices, "ms-hoteleria") && containsStr(ten.ActiveModules, "recepcion_habitaciones") {
+			if !containsStr(ten.ActiveModules, "historial_estadias") {
+				ten.ActiveModules = append(ten.ActiveModules, "historial_estadias")
+				changed = true
+			}
+			if ten.ActiveSubmodules != nil && !containsStr(ten.ActiveSubmodules, "auditoria_checkouts") {
+				ten.ActiveSubmodules = append(ten.ActiveSubmodules, "auditoria_checkouts")
+				changed = true
 			}
 		}
 		if !containsStr(ten.ActiveServices, "ms-taller") && containsStr(ten.ActiveModules, "facturas_taller") {

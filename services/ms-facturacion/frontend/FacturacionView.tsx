@@ -137,6 +137,20 @@ function formatKmText(raw: unknown): string {
   return '';
 }
 
+function extractInvoiceDateKey(raw?: string): string {
+  const clean = (raw || '').trim();
+  if (!clean) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(clean)) {
+    return clean.slice(0, 10);
+  }
+  const parsed = new Date(clean);
+  if (!Number.isNaN(parsed.getTime())) {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
+  }
+  return '';
+}
+
 function operationalRefForInvoice(inv: InvoiceRecord): string | null {
   if (inv.plate) {
     return `Placa ${inv.plate}`;
@@ -202,6 +216,8 @@ export const FacturacionView: React.FC = () => {
   // Main Invoices Table state
   const [invoicePill, setInvoicePill] = useState<string>('ALL');
   const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [invoiceDateFrom, setInvoiceDateFrom] = useState('');
+  const [invoiceDateTo, setInvoiceDateTo] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState<InvoiceRecord | null>(
     null
   );
@@ -341,6 +357,27 @@ export const FacturacionView: React.FC = () => {
   // Auto-open InvoiceFullscreenStudio when incomingPayload arrives from operational modules
   useEffect(() => {
     if (!incomingPayload) return;
+    if (
+      typeof incomingPayload.search === 'string' &&
+      incomingPayload.search.trim() !== '' &&
+      !incomingPayload.items &&
+      !incomingPayload.linkedTableId &&
+      !incomingPayload.linkedRoomId &&
+      !incomingPayload.linkedWorkOrderId
+    ) {
+      const term = incomingPayload.search.trim();
+      setInvoicePill('ALL');
+      setInvoiceSearch(term);
+      setActiveModuleKey('pos_mostrador');
+      const matched = invoices.find(
+        (iv) => iv.id.toUpperCase() === term.toUpperCase()
+      );
+      if (matched) {
+        setSelectedInvoice(matched);
+      }
+      clearIncomingPayload();
+      return;
+    }
     if ((hasInventario || hasComandas) && !catalogReady) return;
 
     const rawCustId =
@@ -467,6 +504,7 @@ export const FacturacionView: React.FC = () => {
     toast('Conceptos cargados en el Estudio de Facturación');
   }, [
     incomingPayload,
+    invoices,
     catalogReady,
     hasInventario,
     hasComandas,
@@ -1107,9 +1145,9 @@ export const FacturacionView: React.FC = () => {
 
       <PkModal
         open={Boolean(selectedInvoice)}
-        title={`🧾 Expediente de Factura ${selectedInvoice?.id || ''}`}
+        title={`🧾 Expediente y Trazabilidad — ${selectedInvoice?.id || ''}`}
         onClose={() => setSelectedInvoice(null)}
-        maxWidth={720}
+        maxWidth={760}
       >
         {selectedInvoice && (
           <div className="pk-stack">
@@ -1122,20 +1160,63 @@ export const FacturacionView: React.FC = () => {
               compact
             />
 
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 12,
+                background: '#f8fafc',
+                border: '1px solid var(--pk-border)',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                gap: 10,
+                fontSize: 12.5,
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  FECHA Y HORA EMISIÓN
+                </div>
+                <div style={{ fontWeight: 700, marginTop: 2 }}>
+                  {selectedInvoice.issueDate || selectedInvoice.date}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  OPERADOR / RESPONSABLE
+                </div>
+                <div style={{ fontWeight: 700, marginTop: 2 }}>
+                  {selectedInvoice.actor || 'Operador Caja POS'}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  ORIGEN OPERATIVO VINCULADO
+                </div>
+                <div style={{ fontWeight: 700, marginTop: 2, color: 'var(--pk-primary)' }}>
+                  {operationalRefForInvoice(selectedInvoice) || 'Venta Directa Mostrador'}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--pk-muted)' }}>
+                  MEDIO DE RECAUDO
+                </div>
+                <div style={{ fontWeight: 700, marginTop: 2 }}>
+                  {selectedInvoice.paymentMethod} ({selectedInvoice.status})
+                </div>
+              </div>
+            </div>
+
             <div className="pk-grid-2" style={{ gap: 8, fontSize: 13 }}>
               <div>
                 <strong>Cliente:</strong> {selectedInvoice.customerName} (
                 {selectedInvoice.customerNit})
               </div>
               <div>
-                <strong>Emisión:</strong>{' '}
-                {selectedInvoice.issueDate || selectedInvoice.date}
-              </div>
-              <div>
-                <strong>Medio de Pago:</strong> {selectedInvoice.paymentMethod}
-              </div>
-              <div>
-                <strong>Estado Comercial:</strong> {selectedInvoice.status}
+                <strong>Etapa Fiscal:</strong>{' '}
+                {resolveDianStage(selectedInvoice.dianStage, selectedInvoice.cufe)}
+                {selectedInvoice.dianRespondedAt
+                  ? ` · ${selectedInvoice.dianRespondedAt}`
+                  : ''}
               </div>
               {selectedInvoice.plate && (
                 <div>
@@ -1167,6 +1248,47 @@ export const FacturacionView: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {(() => {
+              const linkedNotes = adjustmentNotes.filter(
+                (n) => n.invoiceId === selectedInvoice.id
+              );
+              if (linkedNotes.length === 0) return null;
+              return (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: '#fffbeb',
+                    border: '1px solid #fde68a',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div style={{ fontWeight: 800, color: '#92400e', marginBottom: 6 }}>
+                    NOTAS CRÉDITO / DÉBITO VINCULADAS ({linkedNotes.length})
+                  </div>
+                  <div className="pk-stack" style={{ gap: 6 }}>
+                    {linkedNotes.map((n) => (
+                      <div
+                        key={n.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span>
+                          <strong>{n.id}</strong> ({n.noteKind === 'DEBIT' ? 'Nota Débito' : 'Nota Crédito'}) ·{' '}
+                          {n.issueDate} — {n.reasonDescription}
+                        </span>
+                        <strong>{formatCop(n.total)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="pk-table-wrap">
               <table className="pk-table">
@@ -1794,13 +1916,21 @@ export const FacturacionView: React.FC = () => {
       return false;
     }
 
+    const invDate = extractInvoiceDateKey(inv.issueDate || inv.date);
+    if (invoiceDateFrom && invDate && invDate < invoiceDateFrom) return false;
+    if (invoiceDateTo && invDate && invDate > invoiceDateTo) return false;
+
     const q = invoiceSearch.trim().toLowerCase();
     if (!q) return true;
     return (
       inv.id.toLowerCase().includes(q) ||
       inv.customerName.toLowerCase().includes(q) ||
       (inv.customerNit || '').toLowerCase().includes(q) ||
-      (inv.plate || '').toLowerCase().includes(q)
+      (inv.plate || '').toLowerCase().includes(q) ||
+      (inv.linkedTableId || '').toLowerCase().includes(q) ||
+      (inv.linkedRoomId || '').toLowerCase().includes(q) ||
+      (inv.purchaseOrderRef || '').toLowerCase().includes(q) ||
+      (inv.actor || '').toLowerCase().includes(q)
     );
   });
 
@@ -1870,7 +2000,9 @@ export const FacturacionView: React.FC = () => {
           { key: 'BORRADOR', label: 'Borradores', count: draftsCount },
           { key: 'CONFIRMADA', label: 'Confirmadas', count: confirmedCount },
           { key: 'CXC', label: 'Con Saldo CxC', count: cxcCount },
-          { key: 'TALLER', label: 'Automotriz', count: workshopCount },
+          ...((hasTaller && hasModule('facturas_taller')) || workshopCount > 0
+            ? [{ key: 'TALLER', label: 'Automotriz', count: workshopCount }]
+            : []),
         ]}
         activePill={invoicePill}
         onPillChange={setInvoicePill}
@@ -1879,9 +2011,39 @@ export const FacturacionView: React.FC = () => {
         extraActions={
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <input
+              type="date"
+              className="pk-input"
+              style={{ width: 145, minHeight: 38 }}
+              aria-label="Desde fecha"
+              title="Filtrar desde fecha"
+              value={invoiceDateFrom}
+              onChange={(e) => setInvoiceDateFrom(e.target.value)}
+            />
+            <input
+              type="date"
+              className="pk-input"
+              style={{ width: 145, minHeight: 38 }}
+              aria-label="Hasta fecha"
+              title="Filtrar hasta fecha"
+              value={invoiceDateTo}
+              onChange={(e) => setInvoiceDateTo(e.target.value)}
+            />
+            {(invoiceDateFrom || invoiceDateTo) && (
+              <button
+                type="button"
+                className="pk-btn pk-btn-ghost pk-btn-sm"
+                onClick={() => {
+                  setInvoiceDateFrom('');
+                  setInvoiceDateTo('');
+                }}
+              >
+                Limpiar fechas
+              </button>
+            )}
+            <input
               className="pk-input"
               style={{ minWidth: 'min(100%, 220px)', minHeight: 38 }}
-              placeholder="🔎 Buscar N°, cliente, NIT o placa..."
+              placeholder="🔎 Buscar N°, cliente, NIT, comanda..."
               value={invoiceSearch}
               onChange={(e) => setInvoiceSearch(e.target.value)}
             />

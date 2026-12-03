@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 
 	"ms-comandas/internal/domain"
 	"ms-comandas/internal/platform/apperr"
@@ -48,6 +49,7 @@ type tenantStore struct {
 	tables      []domain.DiningTable
 	menuItems   []domain.MenuItem
 	waiters     []domain.Waiter
+	history     []domain.OrderHistoryRecord
 	idemTables  map[string]domain.DiningTable
 	idemMenu    map[string]domain.MenuItem
 	idemWaiters map[string]domain.Waiter
@@ -80,6 +82,7 @@ func (r *Repository) ensureTenantLocked(dbName string) *tenantStore {
 			tables:      []domain.DiningTable{},
 			menuItems:   []domain.MenuItem{},
 			waiters:     []domain.Waiter{},
+			history:     []domain.OrderHistoryRecord{},
 			idemTables:  make(map[string]domain.DiningTable),
 			idemMenu:    make(map[string]domain.MenuItem),
 			idemWaiters: make(map[string]domain.Waiter),
@@ -94,6 +97,7 @@ func (r *Repository) ensureTenantLocked(dbName string) *tenantStore {
 		menuItems:   domain.DemoMenuItems(),
 		tables:      domain.DemoDiningTables(),
 		waiters:     domain.DemoWaiters(),
+		history:     domain.DemoOrderHistory(),
 		idemTables:  make(map[string]domain.DiningTable),
 		idemMenu:    make(map[string]domain.MenuItem),
 		idemWaiters: make(map[string]domain.Waiter),
@@ -139,12 +143,18 @@ func (r *Repository) GetState(_ context.Context, dbName string) (domain.GastroSt
 	waiters := make([]domain.Waiter, len(st.waiters))
 	copy(waiters, st.waiters)
 
+	history := make([]domain.OrderHistoryRecord, len(st.history))
+	for i := range st.history {
+		history[i] = st.history[i].Clone()
+	}
+
 	return domain.GastroState{
 		NextMenuCode:   r.seq.Peek(dbName, "MNU", menuSeqBase(dbName)),
 		NextWaiterCode: r.seq.Peek(dbName, "MSR", waiterSeqBase(dbName)),
 		Tables:         tables,
 		Products:       menu,
 		Waiters:        waiters,
+		OrderHistory:   history,
 	}, nil
 }
 
@@ -492,7 +502,7 @@ func (r *Repository) AdvanceStage(_ context.Context, dbName, tableID, stage stri
 	return domain.DiningTable{}, apperr.NotFound("Comanda o mesa no encontrada")
 }
 
-func (r *Repository) ClearInvoicedTable(_ context.Context, dbName, idemKey, tableID, _ string) (bool, error) {
+func (r *Repository) ClearInvoicedTable(_ context.Context, dbName, idemKey, tableID, invoiceNumber string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -507,6 +517,10 @@ func (r *Repository) ClearInvoicedTable(_ context.Context, dbName, idemKey, tabl
 	for i := range st.tables {
 		tbl := &st.tables[i]
 		if tbl.ID == tableID || strings.EqualFold(tbl.Name, tableID) || (tbl.OrderCode != "" && strings.EqualFold(tbl.OrderCode, tableID)) {
+			if len(tbl.Items) > 0 || tbl.Total > 0 || strings.TrimSpace(tbl.OrderCode) != "" {
+				hist := domain.BuildOrderHistoryRecord(*tbl, invoiceNumber, time.Now())
+				st.history = append([]domain.OrderHistoryRecord{hist}, st.history...)
+			}
 			if tbl.IsStandaloneTicket() {
 				st.tables = append(st.tables[:i], st.tables[i+1:]...)
 			} else {
