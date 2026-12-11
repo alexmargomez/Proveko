@@ -324,6 +324,7 @@ declare module '@platform/ui-sdk' {
     label?: string;
     payload: Record<string, unknown>;
     variant?: 'primary' | 'outline';
+    hide80mm?: boolean;
   }>;
 
   export const PkKpiRow: React.FC<{
