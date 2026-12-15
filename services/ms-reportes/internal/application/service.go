@@ -26,8 +26,15 @@ func requireDBName(ctx context.Context) (authguard.TenantContext, error) {
 	return tc, nil
 }
 
+func checkReportModule(ctx context.Context) error {
+	if licensegate.HasModule(ctx, domain.ModuleKeyReporting) || licensegate.HasModule(ctx, "cortes_ejecutivos") {
+		return nil
+	}
+	return licensegate.CheckModule(ctx, domain.ModuleKeyReporting)
+}
+
 func (s *Service) ListSnapshots(ctx context.Context) (*domain.SnapshotsState, error) {
-	if err := licensegate.CheckModule(ctx, domain.ModuleKeyReporting); err != nil {
+	if err := checkReportModule(ctx); err != nil {
 		return nil, err
 	}
 	tc, err := requireDBName(ctx)
@@ -38,7 +45,7 @@ func (s *Service) ListSnapshots(ctx context.Context) (*domain.SnapshotsState, er
 }
 
 func (s *Service) CreateSnapshot(ctx context.Context, in domain.CreateSnapshotInput) (*domain.ExecutiveSnapshot, error) {
-	if err := licensegate.CheckModule(ctx, domain.ModuleKeyReporting); err != nil {
+	if err := checkReportModule(ctx); err != nil {
 		return nil, err
 	}
 	tc, err := requireDBName(ctx)

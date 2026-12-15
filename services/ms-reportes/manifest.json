@@ -5,14 +5,21 @@
   "apiPrefix": "/api/v1/reportes",
   "uiBundlePath": "/api/v1/reportes/ui.js",
   "category": "Gerencia",
-  "summary": "Indicadores consolidados de ventas, ganancias, cartera, inventario, cortes históricos y descarga en Excel (.CSV) o PDF.",
+  "summary": "Centro modular de reportes por área habilitada (Ventas, Inventario, Clientes, Caja, Operación), exportación CSV e impresión.",
   "modules": [
     {
       "moduleKey": "centro_reportes",
-      "displayName": "Balance y Descargas Excel",
+      "displayName": "Apartados de Reportes",
+      "tabIcon": "📊",
+      "defaultActive": true,
+      "summary": "Directorio dinámico de reportes específicos según los módulos habilitados en la empresa."
+    },
+    {
+      "moduleKey": "cortes_ejecutivos",
+      "displayName": "Balance General y Cortes",
       "tabIcon": "📈",
       "defaultActive": true,
-      "summary": "Resumen ejecutivo, cortes históricos, exportación CSV e impresión gerencial."
+      "summary": "Consolidado financiero transversal e historial auditable de cortes gerenciales."
     }
   ],
   "features": [
@@ -24,14 +31,21 @@
       "defaultActive": true
     }
   ],
-  "bundleHash": "d60231bb2fda",
+  "bundleHash": "a207f8f174ae",
   "submodules": [
     {
       "submoduleKey": "tablero_gerencial_csv",
-      "displayName": "Indicadores Ejecutivos y Exportación Tabular",
+      "displayName": "Reportes Especializados por Módulo Activo",
       "dependsOnModule": "centro_reportes",
       "defaultActive": true,
-      "summary": "Consolidación gerencial de ventas, cartera e inventario."
+      "summary": "Consulta, filtrado temporal, exportación CSV e impresión por área habilitada."
+    },
+    {
+      "submoduleKey": "historial_cortes_gerenciales",
+      "displayName": "Balance Consolidado y Cierres Históricos",
+      "dependsOnModule": "cortes_ejecutivos",
+      "defaultActive": true,
+      "summary": "Generación y trazabilidad de cortes gerenciales en el tiempo."
     }
   ]
 }

@@ -7,11 +7,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"ms-contabilidad/internal/platform/httpx"
-	"ms-contabilidad/internal/platform/security"
 	mscontabilidad "ms-contabilidad"
 	"ms-contabilidad/internal/application"
 	"ms-contabilidad/internal/domain"
+	"ms-contabilidad/internal/platform/httpx"
+	"ms-contabilidad/internal/platform/security"
 )
 
 const (
@@ -78,6 +78,14 @@ func (h *Handler) mountProtected(r chi.Router) {
 	r.Get("/all", h.handleGetAll)
 	r.Post("/puc", h.handleCreatePucAccount)
 	r.Post("/vouchers", h.handleCreateVoucher)
+	r.Post("/retentions", h.handleCreateRetention)
+	r.Post("/working-papers", h.handleCreateWorkingPaper)
+	r.Post("/periods/close", h.handleClosePeriod)
+	r.Delete("/periods/{periodYm}", h.handleReopenPeriod)
+	r.Get("/nit/validate", h.handleValidateNit)
+	r.Post("/ugpp/audit", h.handleAuditUgpp)
+	r.Post("/tax-planning/rst", h.handleSimulateRst)
+	r.Post("/sanctions/calculate", h.handleCalculateSanction)
 }
 
 func (h *Handler) handleManifest(w http.ResponseWriter, _ *http.Request) {
@@ -102,12 +110,22 @@ func (h *Handler) handleGetAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
-		"ok":              true,
-		"nextCode":        state.NextCode,
-		"nextVoucherCode": state.NextVoucherCode,
-		"pucAccounts":     state.PucAccounts,
-		"vouchers":        state.Vouchers,
-		"balances":        state.Balances,
+		"ok":                  true,
+		"nextCode":            state.NextCode,
+		"nextVoucherCode":     state.NextVoucherCode,
+		"nextRetentionCode":   state.NextRetentionCode,
+		"nextPaperCode":       state.NextPaperCode,
+		"defaultUvt":          state.DefaultUvt,
+		"defaultSmmlv":        state.DefaultSmmlv,
+		"pucAccounts":         state.PucAccounts,
+		"vouchers":            state.Vouchers,
+		"balances":            state.Balances,
+		"financialStatements": state.FinancialStatements,
+		"retentions":          state.Retentions,
+		"workingPapers":       state.WorkingPapers,
+		"closedPeriods":       state.ClosedPeriods,
+		"exogenaDraft":        state.ExogenaDraft,
+		"daneMunicipalities":  state.DaneMunicipalities,
 	})
 }
 
@@ -142,5 +160,128 @@ func (h *Handler) handleCreateVoucher(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusCreated, map[string]any{
 		"ok":      true,
 		"voucher": created,
+	})
+}
+
+func (h *Handler) handleCreateRetention(w http.ResponseWriter, r *http.Request) {
+	var in domain.CreateRetentionInput
+	if err := httpx.Decode(w, r, &in); err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	created, err := h.app.CreateRetention(r.Context(), in)
+	if err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, map[string]any{
+		"ok":        true,
+		"retention": created,
+	})
+}
+
+func (h *Handler) handleCreateWorkingPaper(w http.ResponseWriter, r *http.Request) {
+	var in domain.CreateWorkingPaperInput
+	if err := httpx.Decode(w, r, &in); err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	created, err := h.app.CreateWorkingPaper(r.Context(), in)
+	if err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, map[string]any{
+		"ok":           true,
+		"workingPaper": created,
+	})
+}
+
+func (h *Handler) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
+	var in domain.ClosePeriodInput
+	if err := httpx.Decode(w, r, &in); err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	closed, err := h.app.ClosePeriod(r.Context(), in)
+	if err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, map[string]any{
+		"ok":           true,
+		"closedPeriod": closed,
+	})
+}
+
+func (h *Handler) handleReopenPeriod(w http.ResponseWriter, r *http.Request) {
+	periodYM := chi.URLParam(r, "periodYm")
+	if err := h.app.ReopenPeriod(r.Context(), periodYM); err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *Handler) handleValidateNit(w http.ResponseWriter, r *http.Request) {
+	res, err := h.app.ValidateNit(r.Context(), r.URL.Query().Get("nit"))
+	if err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
+	})
+}
+
+func (h *Handler) handleAuditUgpp(w http.ResponseWriter, r *http.Request) {
+	var in domain.UgppAuditInput
+	if err := httpx.Decode(w, r, &in); err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	res, err := h.app.AuditUgpp(r.Context(), in)
+	if err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
+	})
+}
+
+func (h *Handler) handleSimulateRst(w http.ResponseWriter, r *http.Request) {
+	var in domain.RstSimulationInput
+	if err := httpx.Decode(w, r, &in); err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	res, err := h.app.SimulateRst(r.Context(), in)
+	if err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
+	})
+}
+
+func (h *Handler) handleCalculateSanction(w http.ResponseWriter, r *http.Request) {
+	var in domain.SanctionCalcInput
+	if err := httpx.Decode(w, r, &in); err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	res, err := h.app.CalculateSanction(r.Context(), in)
+	if err != nil {
+		httpx.RespondError(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"result": res,
 	})
 }
