@@ -1044,6 +1044,20 @@ func (s *CoreService) RepairEmptyModuleTenants(ctx context.Context) error {
 				changed = true
 			}
 		}
+		if containsStr(ten.ActiveServices, "ms-contabilidad") && containsStr(ten.ActiveModules, "comprobantes_puc") {
+			for _, mk := range []string{"estados_financieros", "impuestos_retenciones", "exogena_ugpp", "planeacion_sanciones"} {
+				if !containsStr(ten.ActiveModules, mk) {
+					ten.ActiveModules = append(ten.ActiveModules, mk)
+					changed = true
+				}
+			}
+			for _, smk := range []string{"reportes_niif_libros", "liquidacion_tributaria_ret", "auditoria_exogena_ugpp", "simuladores_rst_sanciones"} {
+				if ten.ActiveSubmodules != nil && !containsStr(ten.ActiveSubmodules, smk) {
+					ten.ActiveSubmodules = append(ten.ActiveSubmodules, smk)
+					changed = true
+				}
+			}
+		}
 		if !containsStr(ten.ActiveServices, "ms-taller") && containsStr(ten.ActiveModules, "facturas_taller") {
 			filteredMods := make([]string, 0, len(ten.ActiveModules))
 			for _, mk := range ten.ActiveModules {

@@ -795,19 +795,47 @@
   },
   {
     "serviceKey": "ms-contabilidad",
-    "displayName": "Contabilidad PUC",
+    "displayName": "Contabilidad y Tributaria",
     "icon": "📘",
     "apiPrefix": "/api/v1/contabilidad",
     "uiBundlePath": "/api/v1/contabilidad/ui.js",
     "category": "Finanzas",
-    "summary": "Plan Único de Cuentas (PUC), comprobantes contables y partida doble.",
+    "summary": "Suite contable y tributaria NIIF: PUC 6 dígitos, partida doble multicuentas, estados financieros, retenciones, exógena DIAN, auditoría UGPP y planeación RST.",
     "modules": [
       {
         "moduleKey": "comprobantes_puc",
         "displayName": "Asientos y Plan PUC",
         "tabIcon": "📘",
         "defaultActive": true,
-        "summary": "Registro de comprobantes contables sobre cuentas PUC."
+        "summary": "Catálogo PUC de 6 dígitos, comprobantes compuestos de partida doble y bloqueo de periodos."
+      },
+      {
+        "moduleKey": "estados_financieros",
+        "displayName": "Libros y Estados Financieros",
+        "tabIcon": "📊",
+        "defaultActive": true,
+        "summary": "Balance de prueba, Estado de Resultados (PyG), Balance General y Libro Auxiliar por tercero."
+      },
+      {
+        "moduleKey": "impuestos_retenciones",
+        "displayName": "Impuestos y Retenciones",
+        "tabIcon": "🧾",
+        "defaultActive": true,
+        "summary": "Auxiliar de Retefuente y ReteICA con DANE DIVIPOLA, borradores Form. 300/350, certificados y Módulo 11."
+      },
+      {
+        "moduleKey": "exogena_ugpp",
+        "displayName": "Exógena DIAN y UGPP",
+        "tabIcon": "🛡️",
+        "defaultActive": true,
+        "summary": "Pre-auditor Formatos 1001/1007 y fiscalización forense de nómina Ley 1393 (tope 40% UGPP)."
+      },
+      {
+        "moduleKey": "planeacion_sanciones",
+        "displayName": "Planeación RST y Sanciones",
+        "tabIcon": "⚖️",
+        "defaultActive": true,
+        "summary": "Comparador Régimen Ordinario vs RST (Ley 2277), sanciones Art. 640-644 E.T. y papeles de trabajo."
       }
     ],
     "features": [
@@ -822,13 +850,41 @@
     "submodules": [
       {
         "submoduleKey": "libro_diario_puc",
-        "displayName": "Catálogo PUC y Asientos de Partida Doble",
+        "displayName": "Catálogo PUC, Comprobantes Compuestos y Cierre Mensual",
         "dependsOnModule": "comprobantes_puc",
         "defaultActive": true,
-        "summary": "Validación cuadrada de débitos y créditos contables."
+        "summary": "Validación cuadrada al centavo de débitos y créditos y bloqueo de periodos cerrados."
+      },
+      {
+        "submoduleKey": "reportes_niif_libros",
+        "displayName": "Balance de Prueba, PyG, Situación Financiera y Auxiliar",
+        "dependsOnModule": "estados_financieros",
+        "defaultActive": true,
+        "summary": "Ecuación patrimonial verificada en tiempo real y libro auxiliar por tercero."
+      },
+      {
+        "submoduleKey": "liquidacion_tributaria_ret",
+        "displayName": "Retefuente, ReteICA, Borradores 300/350 y Certificados",
+        "dependsOnModule": "impuestos_retenciones",
+        "defaultActive": true,
+        "summary": "Liquidación con dígito de verificación Módulo 11 y causación automática en PUC."
+      },
+      {
+        "submoduleKey": "auditoria_exogena_ugpp",
+        "displayName": "Formatos 1001/1007 y Tope Salarial 40% Ley 1393",
+        "dependsOnModule": "exogena_ugpp",
+        "defaultActive": true,
+        "summary": "Cruces preventivos de medios magnéticos y seguridad social con causación de nómina."
+      },
+      {
+        "submoduleKey": "simuladores_rst_sanciones",
+        "displayName": "Simulador Ordinario vs Simple, Sanciones y Expediente PPT",
+        "dependsOnModule": "planeacion_sanciones",
+        "defaultActive": true,
+        "summary": "Modelado tributario anual, gradualidad Art. 640 E.T. y papeles de trabajo auditables."
       }
     ],
-    "bundleHash": "5d6f6318fdbc"
+    "bundleHash": "3cea684f7215"
   },
   {
     "serviceKey": "ms-reportes",
