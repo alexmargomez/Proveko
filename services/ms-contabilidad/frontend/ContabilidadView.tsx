@@ -447,3 +447,5 @@ export const ContabilidadView: React.FC = () => {
     </ModuleGate>
   );
 };
+
+export default ContabilidadView;
