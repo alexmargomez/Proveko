@@ -22,7 +22,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_postgres_secret_2026}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./core/migrations:/docker-entrypoint-initdb.d:ro
+      - ./core/backend/migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-control_plane_db}"]
       interval: 5s
@@ -52,8 +52,8 @@ services:
       MS_PLATFORM_URL: http://ms-platform:4100
       MS_ADMIN_URL: http://ms-admin:4116
     volumes:
-      - ./core/embed_dist:/app/embed_dist:ro
-      - ./core/internal/infrastructure/catalog:/app/catalog:ro
+      - ./core/public:/app/public:ro
+      - ./core/backend/internal/infrastructure/catalog:/app/catalog:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/api/v1/health >/dev/null || exit 1"]
       interval: 5s
@@ -76,7 +76,7 @@ services:
       PORT: 4100
       SERVICE_PUBLIC_URL: http://ms-platform:4100
     volumes:
-      - ./services/ms-platform/internal/infrastructure/http/assets:/app/assets:ro
+      - ./services/ms-platform/public:/app/public:ro
     depends_on:
       core:
         condition: service_started

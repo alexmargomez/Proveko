@@ -38,13 +38,13 @@ func compiledBinaries(t *testing.T) map[string]string {
 			key string
 			dir string
 		}{
-			{"ms-core", filepath.Join(root, "core")},
-			{"ms-platform", filepath.Join(root, "services", "ms-platform")},
-			{"ms-impresiones", filepath.Join(root, "services", "ms-impresiones")},
-			{"ms-clientes", filepath.Join(root, "services", "ms-clientes")},
-			{"ms-inventario", filepath.Join(root, "services", "ms-inventario")},
-			{"ms-compras", filepath.Join(root, "services", "ms-compras")},
-			{"ms-facturacion", filepath.Join(root, "services", "ms-facturacion")},
+			{"ms-core", filepath.Join(root, "core", "backend")},
+			{"ms-platform", filepath.Join(root, "services", "ms-platform", "backend")},
+			{"ms-impresiones", filepath.Join(root, "services", "ms-impresiones", "backend")},
+			{"ms-clientes", filepath.Join(root, "services", "ms-clientes", "backend")},
+			{"ms-inventario", filepath.Join(root, "services", "ms-inventario", "backend")},
+			{"ms-compras", filepath.Join(root, "services", "ms-compras", "backend")},
+			{"ms-facturacion", filepath.Join(root, "services", "ms-facturacion", "backend")},
 		}
 		for _, tgt := range targets {
 			out := filepath.Join(binDir, tgt.key)
@@ -131,6 +131,7 @@ func startE2ECluster(t *testing.T) *e2eCluster {
 	}
 
 	// 1. Boot Central Gateway (ms-core)
+	root := repoRoot(t)
 	spawnProc("ms-core", bins["ms-core"], []string{
 		"SERVICE_NAME=ms-core",
 		"PORT=" + strconv.Itoa(corePort),
@@ -140,17 +141,18 @@ func startE2ECluster(t *testing.T) *e2eCluster {
 		"SUPERADMIN_EMAIL=" + saEmail,
 		"SUPERADMIN_PASSWORD=" + saPass,
 		"MS_PLATFORM_URL=" + platURL,
+		"PUBLIC_DIR=" + filepath.Join(root, "core", "public"),
 	})
 	waitForStatus(t, coreURL+"/api/v1/health", http.StatusOK)
 
 	// 2. Boot ms-platform + independent business microservices wired ONLY via GATEWAY_URL!
-	// Notice CORE_PUBLIC_KEY is omitted so every microservice fetches it from GATEWAY_URL/api/v1/gateway/public-key
-	// and registers itself dynamically via POST GATEWAY_URL/api/v1/gateway/register!
 	spawnProc("ms-platform", bins["ms-platform"], []string{
 		"SERVICE_NAME=ms-platform",
 		"PORT=" + strconv.Itoa(platPort),
 		"GATEWAY_URL=" + coreURL,
 		"SERVICE_PUBLIC_URL=" + platURL,
+		"PUBLIC_DIR=" + filepath.Join(root, "services", "ms-platform", "public"),
+		"MANIFEST_PATH=" + filepath.Join(root, "services", "ms-platform", "manifest.json"),
 	})
 	waitForStatus(t, coreURL+"/api/v1/platform/ui-sdk.js", http.StatusOK)
 
@@ -177,6 +179,8 @@ func startE2ECluster(t *testing.T) *e2eCluster {
 			"PORT=" + strconv.Itoa(p),
 			"GATEWAY_URL=" + coreURL,
 			"SERVICE_PUBLIC_URL=" + u,
+			"PUBLIC_DIR=" + filepath.Join(root, "services", svc.key, "public"),
+			"MANIFEST_PATH=" + filepath.Join(root, "services", svc.key, "manifest.json"),
 		})
 		waitForStatus(t, u+"/health", http.StatusOK)
 	}
@@ -331,16 +335,27 @@ func TestImpresionesXSSAndCSSInjectionSanitization(t *testing.T) {
 		t.Fatalf("POST /render failed (%d): %s", stRender, string(rawRender))
 	}
 	var renderOut struct {
+		Title         string `json:"title"`
+		Format        string `json:"format"`
 		HTMLPrintable string `json:"html_printable"`
+		Branding      struct {
+			PrimaryColor string `json:"primaryColor"`
+		} `json:"branding"`
+		Document struct {
+			DocumentNumber string `json:"DocumentNumber"`
+		} `json:"document"`
 	}
-	if err := json.Unmarshal(rawRender, &renderOut); err != nil || renderOut.HTMLPrintable == "" {
-		t.Fatalf("decode render response failed: %v", err)
+	if err := json.Unmarshal(rawRender, &renderOut); err != nil || renderOut.Title == "" {
+		t.Fatalf("decode pure-JSON render response failed: %v (%s)", err, string(rawRender))
 	}
-	if strings.Contains(renderOut.HTMLPrintable, "<script>alert(") || strings.Contains(renderOut.HTMLPrintable, "<img src=x onerror=") {
-		t.Fatalf("XSS vulnerability: unescaped HTML payload found in rendered output:\n%s", renderOut.HTMLPrintable)
+	if renderOut.HTMLPrintable != "" {
+		t.Fatalf("expected pure JSON response with zero server-rendered HTML from ms-impresiones, got html_printable")
 	}
-	if !strings.Contains(renderOut.HTMLPrintable, "#023047") {
-		t.Fatalf("CSS injection defense failed: invalid primaryColor did not fall back to #023047")
+	if renderOut.Branding.PrimaryColor != "#023047" {
+		t.Fatalf("CSS injection defense failed: invalid primaryColor got %q instead of #023047", renderOut.Branding.PrimaryColor)
+	}
+	if renderOut.Document.DocumentNumber != "FEVP-9999" {
+		t.Fatalf("expected structured document number FEVP-9999, got %q", renderOut.Document.DocumentNumber)
 	}
 }
 
@@ -358,6 +373,11 @@ func TestDynamicMicroFrontendBundleServingAndLicenseEnforcement(t *testing.T) {
 	stForbidden, _ := clusterCall(t, cl.coreURL, http.MethodGet, "/api/v1/compras/all", token, "", nil)
 	if stForbidden != http.StatusForbidden {
 		t.Fatalf("expected 403 Forbidden for unsubscribed service ms-compras, got %d", stForbidden)
+	}
+
+	stLookups, rawLookups := clusterCall(t, cl.coreURL, http.MethodGet, "/api/v1/facturacion/lookups", token, "", nil)
+	if stLookups != http.StatusOK || !strings.Contains(string(rawLookups), `"ok":true`) {
+		t.Fatalf("expected 200 OK from own S2S lookup endpoint /api/v1/facturacion/lookups, got %d: %s", stLookups, string(rawLookups))
 	}
 }
 

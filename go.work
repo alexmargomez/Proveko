@@ -2,25 +2,27 @@ go 1.22
 
 use (
 	.
-	./core
+	./core/backend
 	./pkg
 	./proto
-	./services/ms-agenda
-	./services/ms-bascula
-	./services/ms-caja
-	./services/ms-clientes
-	./services/ms-comandas
-	./services/ms-compras
-	./services/ms-contabilidad
-	./services/ms-facturacion
-	./services/ms-hoteleria
-	./services/ms-impresiones
-	./services/ms-inventario
-	./services/ms-nomina
-	./services/ms-platform
-	./services/ms-reportes
-	./services/ms-taller
-	./services/ms-taquilla
+	./services/ms-admin/backend
+	./services/ms-platform/backend
+	./services/ms-agenda/backend
+	./services/ms-bascula/backend
+	./services/ms-caja/backend
+	./services/ms-clientes/backend
+	./services/ms-comandas/backend
+	./services/ms-compras/backend
+	./services/ms-contabilidad/backend
+	./services/ms-facturacion/backend
+	./services/ms-hoteleria/backend
+	./services/ms-impresiones/backend
+	./services/ms-inventario/backend
+	./services/ms-nomina/backend
+	./services/ms-reportes/backend
+	./services/ms-taller/backend
+	./services/ms-taquilla/backend
 	./tests
+	./tools/proveko-cli
 	./tools/scaffold-ms
 )
