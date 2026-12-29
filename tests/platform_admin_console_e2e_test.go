@@ -79,7 +79,7 @@ func TestPlatformStaffRBAC2FAAuditImpersonationAndCSVExport(t *testing.T) {
 
 	adminBin := filepath.Join(t.TempDir(), "ms-admin")
 	buildCmd := exec.Command("go", "build", "-o", adminBin, "./cmd/main.go")
-	buildCmd.Dir = filepath.Join(root, "services", "ms-admin")
+	buildCmd.Dir = filepath.Join(root, "services", "ms-admin", "backend")
 	buildCmd.Env = append(os.Environ(), "GOWORK=off", "CGO_ENABLED=0")
 	if out, err := buildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("failed to build ms-admin: %v\n%s", err, string(out))
@@ -98,6 +98,7 @@ func TestPlatformStaffRBAC2FAAuditImpersonationAndCSVExport(t *testing.T) {
 		"GATEWAY_URL=" + cl.coreURL,
 		"SERVICE_PUBLIC_URL=" + adminURL,
 		"S2S_SHARED_KEY=" + cl.s2sKey,
+		"MANIFEST_PATH=" + filepath.Join(root, "services", "ms-admin", "manifest.json"),
 		"ALLOWED_ORIGINS=http://localhost:4000",
 	}
 	if err := adminProc.Start(); err != nil {

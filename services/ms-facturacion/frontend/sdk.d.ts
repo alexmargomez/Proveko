@@ -1,168 +1,188 @@
 declare module '@platform/ui-sdk' {
   import * as React from 'react';
 
+  export type CapabilityKey = 'document_print' | (string & {});
+
   export interface ModuleManifest {
-    moduleKey: string;
-    displayName: string;
-    tabIcon: string;
-    defaultActive: boolean;
-    summary: string;
+    readonly moduleKey: string;
+    readonly displayName: string;
+    readonly tabIcon: string;
+    readonly defaultActive: boolean;
+    readonly summary: string;
   }
 
   export interface SubmoduleManifest {
-    submoduleKey: string;
-    displayName: string;
-    dependsOnModule: string;
-    defaultActive: boolean;
-    summary?: string;
+    readonly submoduleKey: string;
+    readonly displayName: string;
+    readonly dependsOnModule: string;
+    readonly defaultActive: boolean;
+    readonly summary?: string;
   }
 
   export interface FeatureManifest {
-    featureKey: string;
-    displayName: string;
-    dependsOnModule: string;
-    dependsOnSubmodule?: string;
-    defaultActive: boolean;
+    readonly featureKey: string;
+    readonly displayName: string;
+    readonly dependsOnModule: string;
+    readonly dependsOnSubmodule?: string;
+    readonly defaultActive: boolean;
   }
 
   export interface ServiceManifest {
-    serviceKey: string;
-    displayName: string;
-    icon: string;
-    apiPrefix: string;
-    uiBundlePath: string;
-    bundleHash?: string;
-    capabilities?: string[];
-    category: string;
-    summary: string;
-    modules: ModuleManifest[];
-    submodules?: SubmoduleManifest[];
-    features?: FeatureManifest[];
+    readonly serviceKey: string;
+    readonly displayName: string;
+    readonly icon: string;
+    readonly apiPrefix: string;
+    readonly uiBundlePath: string;
+    readonly bundleHash?: string;
+    readonly capabilities?: CapabilityKey[];
+    readonly category: string;
+    readonly summary: string;
+    readonly modules: ModuleManifest[];
+    readonly submodules?: SubmoduleManifest[];
+    readonly features?: FeatureManifest[];
   }
 
   export interface TenantSummary {
-    id?: string;
-    tenantId: string;
-    companyName: string;
-    nit: string;
-    adminUsername: string;
-    dbName: string;
-    businessPreset: string;
-    paymentStatus?: string;
-    monthlyCop?: number;
-    customMonthlyCop?: number;
-    maxUsersAllowed?: number;
-    sessionVersion?: number;
-    maintenanceMode?: boolean;
-    maintenanceMessage?: string;
-    isDemo?: boolean;
-    status: string;
-    activeServices: string[];
-    activeModules: string[];
-    activeSubmodules?: string[];
-    activeFeatures: string[];
-    createdAt: string;
+    readonly id?: string;
+    readonly tenantId: string;
+    readonly companyName: string;
+    readonly nit: string;
+    readonly adminUsername: string;
+    readonly dbName: string;
+    readonly businessPreset: string;
+    readonly paymentStatus?: string;
+    readonly monthlyCop?: number;
+    readonly customMonthlyCop?: number;
+    readonly maxUsersAllowed?: number;
+    readonly sessionVersion?: number;
+    readonly maintenanceMode?: boolean;
+    readonly maintenanceMessage?: string;
+    readonly isDemo?: boolean;
+    readonly status: string;
+    readonly activeServices: string[];
+    readonly activeModules: string[];
+    readonly activeSubmodules?: string[];
+    readonly activeFeatures: string[];
+    readonly createdAt: string;
   }
 
   export interface BusinessPresetSpec {
-    key: string;
-    name: string;
-    badge: string;
-    description: string;
-    baseMonthlyCop: number;
-    includedServices: string[];
+    readonly key: string;
+    readonly name: string;
+    readonly badge: string;
+    readonly description: string;
+    readonly baseMonthlyCop: number;
+    readonly includedServices: string[];
   }
 
   export interface PricingMatrixCOP {
-    extraServiceCop: number;
-    extraModuleCop: number;
-    extraSubmoduleCop: number;
-    extraFeatureCop: number;
+    readonly extraServiceCop: number;
+    readonly extraModuleCop: number;
+    readonly extraSubmoduleCop: number;
+    readonly extraFeatureCop: number;
   }
 
   export interface RoleTemplateSpec {
-    roleKey: string;
-    displayName: string;
-    description: string;
-    isCompanyAdmin: boolean;
-    recommendedServices: string[];
-    recommendedModules: string[];
+    readonly roleKey: string;
+    readonly displayName: string;
+    readonly description: string;
+    readonly isCompanyAdmin: boolean;
+    readonly recommendedServices: string[];
+    readonly recommendedModules: string[];
   }
 
   export interface UserProfileSummary {
-    plane?: string;
-    userId: string;
-    username: string;
-    fullName: string;
-    internalRole: string;
-    isCompanyAdmin: boolean;
-    isDemo: boolean;
-    platformRole?: string;
-    platformPermissions?: string[];
-    allowedTenants?: string[];
-    requireDataReason?: boolean;
-    impersonating?: boolean;
-    impersonationMode?: string;
-    impersonationReason?: string;
+    readonly plane?: string;
+    readonly userId: string;
+    readonly username: string;
+    readonly fullName: string;
+    readonly internalRole: string;
+    readonly isCompanyAdmin: boolean;
+    readonly isDemo: boolean;
+    readonly platformRole?: string;
+    readonly platformPermissions?: string[];
+    readonly allowedTenants?: string[];
+    readonly requireDataReason?: boolean;
+    readonly impersonating?: boolean;
+    readonly impersonationMode?: string;
+    readonly impersonationReason?: string;
   }
 
   export interface TenantUserRecord {
-    userId: string;
-    tenantId: string;
-    username: string;
-    email: string;
-    fullName: string;
-    internalRole: string;
-    isCompanyAdmin: boolean;
-    allowedServices: string[];
-    allowedModules: string[];
-    status: string;
-    sessionVersion?: number;
-    createdAt: string;
+    readonly userId: string;
+    readonly tenantId: string;
+    readonly username: string;
+    readonly email: string;
+    readonly fullName: string;
+    readonly internalRole: string;
+    readonly isCompanyAdmin: boolean;
+    readonly allowedServices: string[];
+    readonly allowedModules: string[];
+    readonly status: string;
+    readonly sessionVersion?: number;
+    readonly createdAt: string;
   }
 
   export interface ModuleActivationRecord {
-    requestId: string;
-    tenantId: string;
-    companyName: string;
-    requestedBy: string;
-    addedServices: string[];
-    addedModules: string[];
-    addedSubmodules: string[];
-    addedFeatures: string[];
-    monthlyCopAfter: number;
-    status: string;
-    createdAt: string;
+    readonly requestId: string;
+    readonly tenantId: string;
+    readonly companyName: string;
+    readonly requestedBy: string;
+    readonly addedServices: string[];
+    readonly addedModules: string[];
+    readonly addedSubmodules: string[];
+    readonly addedFeatures: string[];
+    readonly monthlyCopAfter: number;
+    readonly status: string;
+    readonly createdAt: string;
   }
 
   export type PublicViewMode = 'landing' | 'login' | 'register' | 'app';
   export type WorkstationViewMode = 'home' | 'service' | 'users' | 'activate-modules';
 
-  export interface SessionContextValue {
-    token: string;
-    plane: string;
-    role: string;
-    username: string;
-    userProfile: UserProfileSummary | null;
-    platformRole: string;
-    platformPermissions: string[];
-    requireDataReason: boolean;
-    impersonating: boolean;
-    impersonationMode: string;
-    impersonationReason: string;
-    hasPlatformPermission: (perm: string) => boolean;
-    isCompanyAdmin: boolean;
-    isDemo: boolean;
-    isBootstrapping: boolean;
-    publicView: PublicViewMode;
-    setPublicView: (v: PublicViewMode) => void;
-    tenant: TenantSummary | null;
-    companyTenant: TenantSummary | null;
-    tenantsList: TenantSummary[];
-    businessPresets: BusinessPresetSpec[];
-    pricingCop: PricingMatrixCOP | null;
-    roleTemplates: RoleTemplateSpec[];
-    loginWithToken: (
+  export interface HttpTransport {
+    readonly apiGet: <T>(path: string) => Promise<T>;
+    readonly apiGetText: (path: string) => Promise<string>;
+    readonly apiPost: <T>(path: string, body: unknown, idempotencyKey?: string) => Promise<T>;
+    readonly apiPut: <T>(path: string, body: unknown) => Promise<T>;
+    readonly apiDelete: <T>(path: string) => Promise<T>;
+  }
+
+  export interface CapabilityModalProps {
+    readonly open: boolean;
+    readonly payload: Record<string, unknown>;
+    readonly apiPrefix: string;
+    readonly zIndex: number;
+    readonly onClose: () => void;
+  }
+
+  export type CapabilityComponentMap = Record<string, React.ComponentType<CapabilityModalProps>>;
+
+  export interface SessionContextValue extends HttpTransport {
+    readonly token: string;
+    readonly plane: string;
+    readonly role: string;
+    readonly username: string;
+    readonly userProfile: UserProfileSummary | null;
+    readonly platformRole: string;
+    readonly platformPermissions: string[];
+    readonly requireDataReason: boolean;
+    readonly impersonating: boolean;
+    readonly impersonationMode: string;
+    readonly impersonationReason: string;
+    readonly hasPlatformPermission: (perm: string) => boolean;
+    readonly isCompanyAdmin: boolean;
+    readonly isDemo: boolean;
+    readonly isBootstrapping: boolean;
+    readonly publicView: PublicViewMode;
+    readonly setPublicView: (v: PublicViewMode) => void;
+    readonly tenant: TenantSummary | null;
+    readonly companyTenant: TenantSummary | null;
+    readonly tenantsList: TenantSummary[];
+    readonly businessPresets: BusinessPresetSpec[];
+    readonly pricingCop: PricingMatrixCOP | null;
+    readonly roleTemplates: RoleTemplateSpec[];
+    readonly loginWithToken: (
       tok: string,
       role: string,
       username: string,
@@ -180,50 +200,47 @@ declare module '@platform/ui-sdk' {
         companyTenant?: TenantSummary | null;
       }
     ) => void;
-    startDemoSession: (rolePreview?: string) => Promise<void>;
-    impersonateTenant: (
+    readonly startDemoSession: (rolePreview?: string) => Promise<void>;
+    readonly impersonateTenant: (
       tenantId: string,
       opts?: { mode?: 'readonly' | 'readwrite'; reason?: string; durationMinutes?: number }
     ) => Promise<void>;
-    stopImpersonation: () => Promise<void>;
-    logout: () => Promise<void>;
-    refreshBootstrap: () => Promise<void>;
-    apiGet: <T>(path: string) => Promise<T>;
-    apiGetText: (path: string) => Promise<string>;
-    apiPost: <T>(path: string, body: unknown, idempotencyKey?: string) => Promise<T>;
-    apiPut: <T>(path: string, body: unknown) => Promise<T>;
-    apiDelete: <T>(path: string) => Promise<T>;
+    readonly stopImpersonation: () => Promise<void>;
+    readonly logout: () => Promise<void>;
+    readonly refreshBootstrap: () => Promise<void>;
   }
 
   export interface LicenseContextValue {
-    catalog: ServiceManifest[];
-    hasService: (serviceKey: string) => boolean;
-    hasModule: (moduleKey: string) => boolean;
-    hasSubmodule: (requiredModule: string, submoduleKey: string) => boolean;
-    hasFeature: (requiredModule: string, featureKey: string) => boolean;
-    hasPrintCapability: boolean;
+    readonly catalog: ServiceManifest[];
+    readonly hasService: (serviceKey: string) => boolean;
+    readonly hasModule: (moduleKey: string) => boolean;
+    readonly hasSubmodule: (requiredModule: string, submoduleKey: string) => boolean;
+    readonly hasFeature: (requiredModule: string, featureKey: string) => boolean;
+    readonly hasCapability: (capabilityKey: CapabilityKey) => boolean;
+    readonly hasPrintCapability: boolean;
   }
 
   export interface NavigationContextValue {
-    workstationView: WorkstationViewMode;
-    setWorkstationView: (view: WorkstationViewMode) => void;
-    activeServiceKey: string;
-    setActiveServiceKey: (key: string) => void;
-    activeModuleKey: string;
-    setActiveModuleKey: (key: string) => void;
-    activeSubmoduleKey: string;
-    setActiveSubmoduleKey: (key: string) => void;
-    roleViewFilter: string;
-    setRoleViewFilter: (role: string) => void;
-    navigateTo: (serviceKey: string, moduleKey?: string, payload?: Record<string, unknown>) => void;
-    incomingPayload: Record<string, unknown> | null;
-    clearIncomingPayload: () => void;
-    openHtmlPrintWindow: (html: string, title?: string) => void;
-    requestPrintDocument: (payload: Record<string, unknown>) => Promise<void>;
+    readonly workstationView: WorkstationViewMode;
+    readonly setWorkstationView: (view: WorkstationViewMode) => void;
+    readonly activeServiceKey: string;
+    readonly setActiveServiceKey: (key: string) => void;
+    readonly activeModuleKey: string;
+    readonly setActiveModuleKey: (key: string) => void;
+    readonly activeSubmoduleKey: string;
+    readonly setActiveSubmoduleKey: (key: string) => void;
+    readonly roleViewFilter: string;
+    readonly setRoleViewFilter: (role: string) => void;
+    readonly navigateTo: (serviceKey: string, moduleKey?: string, payload?: Record<string, unknown>) => void;
+    readonly incomingPayload: Record<string, unknown> | null;
+    readonly clearIncomingPayload: () => void;
+    readonly openHtmlPrintWindow: (html: string, title?: string) => void;
+    readonly openCapabilityModal: (capabilityKey: CapabilityKey, payload: Record<string, unknown>) => Promise<void>;
+    readonly requestPrintDocument: (payload: Record<string, unknown>) => Promise<void>;
   }
 
   export interface ToastContextValue {
-    toast: (msg: string) => void;
+    readonly toast: (msg: string) => void;
   }
 
   export type PlatformContextValue = SessionContextValue &
@@ -238,57 +255,87 @@ declare module '@platform/ui-sdk' {
   export function useToast(): ToastContextValue;
   export function usePlatform(): PlatformContextValue;
 
+  export function createScopedTransport(base: HttpTransport, allowedApiPrefix: string): HttpTransport;
+  export function useModalStackLayer(
+    open: boolean,
+    onEscape: () => void,
+    options?: { readonly lockScroll?: boolean }
+  ): { readonly zIndex: number; readonly isTop: boolean };
+
   export const ModuleGate: React.FC<{ module: string; children: React.ReactNode }>;
-  export const SubmoduleGate: React.FC<{
-    module?: string;
-    submodule: string;
-    children: React.ReactNode;
-  }>;
-  export const FeatureGate: React.FC<{
-    module?: string;
-    feature: string;
-    children: React.ReactNode;
-  }>;
+  export const SubmoduleGate: React.FC<{ module?: string; submodule: string; children: React.ReactNode }>;
+  export const FeatureGate: React.FC<{ module?: string; feature: string; children: React.ReactNode }>;
   export const PkAutoCodeInput: React.FC<{ label: string; value: string }>;
 
-  export interface PkSelectProps<T> {
-    label: string;
-    items: T[];
-    value: string;
-    onChange: (newValue: string) => void;
-    getValue: (item: T) => string;
-    getLabel: (item: T) => string;
-    onCreateNew?: () => void;
-    createLabel?: string;
-    searchable?: boolean;
-    emptyLabel?: string;
-    placeholder?: string;
-    disabled?: boolean;
+  export type PkCircleIconTone = 'neutral' | 'primary' | 'emerald' | 'amber' | 'rose' | 'navy';
+  export type PkCircleIconSize = 'sm' | 'md' | 'lg';
+  export interface PkCircleIconProps {
+    readonly icon: React.ReactNode;
+    readonly label: string;
+    readonly tone?: PkCircleIconTone;
+    readonly size?: PkCircleIconSize;
+    readonly active?: boolean;
+    readonly disabled?: boolean;
+    readonly onClick?: (ev: React.MouseEvent<HTMLButtonElement>) => void;
   }
+  export const PkCircleIcon: React.FC<PkCircleIconProps>;
 
+  export interface PkEntityPickerItem {
+    readonly id: string;
+    readonly title: string;
+    readonly subtitle?: string;
+    readonly badge?: string;
+    readonly meta?: string;
+    readonly searchText?: string;
+  }
+  export interface PkEntityPickerModalProps {
+    readonly open: boolean;
+    readonly title: string;
+    readonly searchPlaceholder?: string;
+    readonly emptyLabel?: string;
+    readonly items: PkEntityPickerItem[];
+    readonly selectedId?: string;
+    readonly onSelect: (id: string) => void;
+    readonly onClose: () => void;
+    readonly maxWidth?: number;
+  }
+  export const PkEntityPickerModal: React.FC<PkEntityPickerModalProps>;
+
+  export interface PkSelectProps<T> {
+    readonly label: string;
+    readonly items: T[];
+    readonly value: string;
+    readonly onChange: (newValue: string) => void;
+    readonly getValue: (item: T) => string;
+    readonly getLabel: (item: T) => string;
+    readonly onCreateNew?: () => void;
+    readonly createLabel?: string;
+    readonly searchable?: boolean;
+    readonly emptyLabel?: string;
+    readonly placeholder?: string;
+    readonly disabled?: boolean;
+  }
   export function PkSelect<T>(props: PkSelectProps<T>): React.ReactElement;
 
   export interface PkSimpleOption {
-    value: string;
-    label: string;
-    sublabel?: string;
+    readonly value: string;
+    readonly label: string;
+    readonly sublabel?: string;
   }
-
   export interface PkSimpleSelectProps {
-    label?: string;
-    ariaLabel?: string;
-    options: PkSimpleOption[];
-    value: string;
-    onChange: (newValue: string) => void;
-    placeholder?: string;
-    allowClear?: boolean;
-    searchable?: boolean;
-    disabled?: boolean;
-    compact?: boolean;
-    onCreateNew?: () => void;
-    createLabel?: string;
+    readonly label?: string;
+    readonly ariaLabel?: string;
+    readonly options: PkSimpleOption[];
+    readonly value: string;
+    readonly onChange: (newValue: string) => void;
+    readonly placeholder?: string;
+    readonly allowClear?: boolean;
+    readonly searchable?: boolean;
+    readonly disabled?: boolean;
+    readonly compact?: boolean;
+    readonly onCreateNew?: () => void;
+    readonly createLabel?: string;
   }
-
   export const PkSimpleSelect: React.FC<PkSimpleSelectProps>;
 
   export const PkViewSwitcher: React.FC<{
@@ -327,9 +374,7 @@ declare module '@platform/ui-sdk' {
     hide80mm?: boolean;
   }>;
 
-  export const PkKpiRow: React.FC<{
-    items: { label: string; value: string; color?: string }[];
-  }>;
+  export const PkKpiRow: React.FC<{ items: readonly { label: string; value: string; color?: string }[] }>;
 
   export interface PkProcessStep {
     step: number | string;
@@ -339,18 +384,13 @@ declare module '@platform/ui-sdk' {
     tooltip?: string;
     onClick?: () => void;
   }
-
-  export const PkProcessNodes: React.FC<{
-    steps: PkProcessStep[];
-    compact?: boolean;
-  }>;
+  export const PkProcessNodes: React.FC<{ steps: PkProcessStep[]; compact?: boolean }>;
 
   export interface PkLivePillTab {
     key: string;
     label: string;
     count?: number;
   }
-
   export const PkLiveHeader: React.FC<{
     title: string;
     liveLabel?: string;
@@ -375,24 +415,17 @@ declare module '@platform/ui-sdk' {
     emptyText?: string;
     children?: React.ReactNode;
   }
-
-  export const PkKanbanBoard: React.FC<{
-    columns: PkKanbanColumnSpec[];
-  }>;
+  export const PkKanbanBoard: React.FC<{ columns: PkKanbanColumnSpec[] }>;
 
   export interface PkTicketLineItem {
     qty?: string | number;
     name: string;
     amount?: string;
   }
-
   export interface PkTicketCardProps {
     code: string;
     timeAgo?: string;
-    channelBadge?: {
-      label: string;
-      tone?: 'coral' | 'blue' | 'purple' | 'emerald' | 'amber' | 'slate';
-    };
+    channelBadge?: { label: string; tone?: 'coral' | 'blue' | 'purple' | 'emerald' | 'amber' | 'slate' };
     title: string;
     subtitle?: string;
     metaLine?: string;
@@ -401,10 +434,7 @@ declare module '@platform/ui-sdk' {
     totalLabel?: string;
     totalValue?: string;
     paymentLabel?: string;
-    statusPill?: {
-      label: string;
-      tone: 'amber' | 'blue' | 'purple' | 'emerald' | 'rose' | 'slate';
-    };
+    statusPill?: { label: string; tone: 'amber' | 'blue' | 'purple' | 'emerald' | 'rose' | 'slate' };
     processNodes?: PkProcessStep[];
     extraBody?: React.ReactNode;
     primaryAction?: {
@@ -415,7 +445,6 @@ declare module '@platform/ui-sdk' {
     };
     secondaryActions?: React.ReactNode;
   }
-
   export const PkTicketCard: React.FC<PkTicketCardProps>;
 
   export interface PkTypeCardOption {
@@ -425,7 +454,6 @@ declare module '@platform/ui-sdk' {
     description: string;
     badge?: string;
   }
-
   export const PkTypeCards: React.FC<{
     label?: string;
     options: PkTypeCardOption[];
@@ -455,14 +483,19 @@ declare module '@platform/ui-sdk' {
 
   export const PkDistributionStrip: React.FC<{
     title?: string;
-    segments: { label: string; value: number; displayValue: string; color: string }[];
+    segments: readonly { label: string; value: number; displayValue: string; color: string }[];
   }>;
 
   export function useAsyncAction(): {
-    busy: boolean;
-    run: <T>(fn: () => Promise<T>) => Promise<T | undefined>;
+    readonly busy: boolean;
+    readonly run: <T>(fn: () => Promise<T>) => Promise<T | undefined>;
   };
 
   export function formatCop(amount: number): string;
-  export function downloadCsvUtf8(filename: string, headers: string[], rows: (string | number)[][]): void;
+  export function downloadCsvUtf8(
+    filename: string,
+    headers: string[],
+    rows: (readonly (string | number)[])[]
+  ): void;
+  export function normalizeSearchToken(raw: string): string;
 }

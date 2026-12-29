@@ -38,7 +38,7 @@
       "dependsOnSubmodule": "destare_bruto_tara"
     }
   ],
-  "bundleHash": "c8838921a266",
+  "bundleHash": "53889dfdb22b",
   "submodules": [
     {
       "submoduleKey": "destare_bruto_tara",

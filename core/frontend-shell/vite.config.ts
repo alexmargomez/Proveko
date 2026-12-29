@@ -25,7 +25,7 @@ function collectFilesSorted(dir: string): string[] {
 function computeDeterministicBuildStamp(): string {
   const hash = crypto.createHash('sha256');
   const roots = [
-    path.resolve(__dirname, '../../ui-sdk/src'),
+    path.resolve(__dirname, '../../services/ms-platform/frontend'),
     path.resolve(__dirname, './src'),
   ];
   for (const rootDir of roots) {
@@ -64,14 +64,14 @@ const platformImportMapPlugin = (): Plugin => ({
     },
   },
   closeBundle() {
-    const outDir = path.resolve(__dirname, '../embed_dist');
+    const outDir = path.resolve(__dirname, '../public');
     const entryJs = path.join(outDir, 'assets/index-DFLG7QY4.js');
     if (fs.existsSync(entryJs)) {
       const raw = fs.readFileSync(entryJs, 'utf8');
       const patched = raw.replace(/\.\/bootstrap\.js(\?v=[a-f0-9]+)?/g, `./bootstrap.js?v=${buildStamp}`);
       fs.writeFileSync(entryJs, patched, 'utf8');
     }
-    const themeSrc = path.resolve(__dirname, '../../ui-sdk/src/styles/theme.css');
+    const themeSrc = path.resolve(__dirname, '../../services/ms-platform/frontend/styles/theme.css');
     const themeDst = path.join(outDir, 'assets/index-DsNRyJVy.css');
     if (fs.existsSync(themeSrc)) {
       fs.copyFileSync(themeSrc, themeDst);
@@ -89,7 +89,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: path.resolve(__dirname, '../embed_dist'),
+    outDir: path.resolve(__dirname, '../public'),
     emptyOutDir: false,
     sourcemap: false,
     rollupOptions: {

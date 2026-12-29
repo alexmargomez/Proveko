@@ -83,10 +83,10 @@ func TestRealPostgresProductionBootAndAll17Services(t *testing.T) {
 		return out
 	}
 
-	coreBin := buildTarget("ms-core", filepath.Join(root, "core"))
+	coreBin := buildTarget("ms-core", filepath.Join(root, "core", "backend"))
 	svcBins := make(map[string]string, len(allServices))
 	for _, svc := range allServices {
-		svcBins[svc] = buildTarget(svc, filepath.Join(root, "services", svc))
+		svcBins[svc] = buildTarget(svc, filepath.Join(root, "services", svc, "backend"))
 	}
 
 	corePort := freeTCPPort(t)
@@ -147,7 +147,10 @@ func TestRealPostgresProductionBootAndAll17Services(t *testing.T) {
 	for _, svc := range allServices {
 		p := freeTCPPort(t)
 		svcPorts[svc] = p
-		startDaemon(svc, svcBins[svc], p)
+		startDaemon(svc, svcBins[svc], p,
+			"PUBLIC_DIR="+filepath.Join(root, "services", svc, "public"),
+			"MANIFEST_PATH="+filepath.Join(root, "services", svc, "manifest.json"),
+		)
 	}
 
 	for _, svc := range allServices {
@@ -157,6 +160,7 @@ func TestRealPostgresProductionBootAndAll17Services(t *testing.T) {
 	// 2. Boot ms-core in APP_ENV=production against real PostgreSQL (auto-creating controlDB + SeedDemoTenant JSONB)
 	platURL := fmt.Sprintf("http://127.0.0.1:%d", svcPorts["ms-platform"])
 	startDaemon("ms-core", coreBin, corePort,
+		"PUBLIC_DIR="+filepath.Join(root, "core", "public"),
 		"JWT_SECRET="+jwtSecret,
 		"MS_PLATFORM_URL="+platURL,
 		"SUPERADMIN_EMAIL=superadmin@plataforma.local",
